@@ -1,0 +1,298 @@
+"""Bucle de una sesión: captura -> transcripción -> IA -> filtros -> (aprobación) -> chat de Kick.
+
+Cada cuenta tiene su propio runner con su propio estado, memoria y límites: nada se comparte
+entre sesiones salvo el modelo Whisper local (protegido por lock) y el cliente HTTP.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from ..ai import costs
+from ..ai.prompt import clean_output, system_prompt, user_text
+from ..kick.api import ChannelInfo, KickAPIError
+from ..kick.oauth import KickAuthError
+from ..media.capture import CaptureError, StreamCapturer
+from ..models import PendingMessage, SessionConfig, SessionState
+from .limits import HourlyLimiter, RecentMemory, next_delay
+
+if TYPE_CHECKING:
+    from .manager import AppContext
+
+log = logging.getLogger(__name__)
+
+PENDING_TTL_S = 180   # un comentario sin aprobar en 3 min ya no es "en tiempo real"
+MAX_BACKOFF_S = 600
+
+
+def start_of_today() -> float:
+    now = datetime.now()
+    return now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+@dataclass
+class RunnerStatus:
+    state: SessionState = "stopped"
+    detail: str = ""
+    last_error: str = ""
+    last_transcript: str = ""
+    last_comment: str = ""
+    next_run_at: float = 0.0
+    is_live: bool | None = None
+    pending: list[PendingMessage] = field(default_factory=list)
+
+
+class SessionRunner:
+    def __init__(self, ctx: "AppContext", account_id: int, username: str, cfg: SessionConfig) -> None:
+        self.ctx = ctx
+        self.account_id = account_id
+        self.username = username
+        self.cfg = cfg
+        self.status = RunnerStatus()
+        self._task: asyncio.Task | None = None
+        self._resume = asyncio.Event()
+        self._resume.set()
+        self._wake = asyncio.Event()
+        self._channel: ChannelInfo | None = None
+        self._capturer = StreamCapturer(ctx.settings, cfg.channel_slug)
+        cap = min(cfg.max_per_hour, ctx.settings.max_messages_per_hour_cap)
+        now = time.time()
+        history = [m["created_at"] for m in ctx.db.recent_messages(account_id, 200)
+                   if m["status"] == "sent" and now - m["created_at"] < 3600]
+        self.limiter = HourlyLimiter(cap, history)
+        self.memory = RecentMemory()
+        for m in reversed(ctx.db.recent_messages(account_id, 20)):
+            if m["status"] == "sent" and m["channel_slug"] == cfg.channel_slug:
+                self.memory.add(m["text"])
+        self._errors = 0
+
+    # ------------------------------------------------------------------ control
+    @property
+    def running(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    def start(self) -> None:
+        if self.running:
+            return
+        self.status.state = "starting"
+        self.status.last_error = ""
+        self._task = asyncio.create_task(self._loop(), name=f"session-{self.account_id}")
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):
+                pass
+        self._task = None
+        self.status.state = "stopped"
+        self.status.detail = "Detenida"
+        self.status.pending.clear()
+
+    def pause(self) -> None:
+        self._resume.clear()
+        self.status.state = "paused"
+        self.status.detail = "En pausa"
+
+    def resume(self) -> None:
+        self._resume.set()
+        self._wake.set()
+        if self.running:
+            self.status.state = "running"
+
+    # ------------------------------------------------------------------ loop
+    async def _sleep(self, seconds: float) -> None:
+        self.status.next_run_at = time.time() + seconds
+        self._wake.clear()
+        try:
+            await asyncio.wait_for(self._wake.wait(), timeout=seconds)
+        except asyncio.TimeoutError:
+            pass
+
+    async def _loop(self) -> None:
+        s = self.ctx.settings
+        log.info("[%s -> %s] sesión iniciada", self.username, self.cfg.channel_slug)
+        self.status.state = "running"
+        first = True
+        while True:
+            await self._resume.wait()
+            if self.ctx.panic:
+                self.status.detail = "Pánico activo"
+                return
+            # Primer ciclo rápido para ver resultados pronto; después intervalos aleatorios.
+            delay = 8.0 if first else next_delay(
+                self.cfg.min_interval_s, self.cfg.max_interval_s, s.min_interval_floor_seconds
+            )
+            first = False
+            self.status.detail = f"Esperando {int(delay)} s"
+            await self._sleep(delay)
+            if not self._resume.is_set() or self.ctx.panic:
+                continue
+            try:
+                await self._cycle()
+                self._errors = 0
+            except asyncio.CancelledError:
+                raise
+            except KickAPIError as exc:
+                await self._handle_kick_error(exc)
+            except KickAuthError as exc:
+                self._fail(f"Auth: {exc}")
+                return
+            except Exception as exc:  # noqa: BLE001 - registramos y seguimos con backoff
+                self._errors += 1
+                backoff = min(30 * 2 ** (self._errors - 1), MAX_BACKOFF_S)
+                self.status.last_error = f"{type(exc).__name__}: {exc}"[:300]
+                log.warning("[%s] error en ciclo (%s); reintento en %ss", self.username, exc, backoff,
+                            exc_info=not isinstance(exc, CaptureError))
+                self.status.detail = f"Error, reintento en {backoff} s"
+                await self._sleep(backoff)
+
+    def _fail(self, msg: str) -> None:
+        log.error("[%s] %s", self.username, msg)
+        self.status.state = "error"
+        self.status.last_error = msg
+        self.status.detail = "Detenida por error"
+
+    async def _handle_kick_error(self, exc: KickAPIError) -> None:
+        self.status.last_error = str(exc)
+        if exc.status == 429:
+            wait = exc.retry_after or 180
+            log.warning("[%s] Kick 429: esperando %ss", self.username, wait)
+            self.status.detail = f"Rate limit de Kick; espera {int(wait)} s"
+            await self._sleep(wait)
+        elif exc.status in (401, 403):
+            # 403 suele ser: baneado/timeout, modo solo-seguidores/subs, o falta scope.
+            self.pause()
+            self.status.detail = "Pausada: Kick rechazó la petición (¿ban, timeout o modo restringido?)"
+        else:
+            self._errors += 1
+            await self._sleep(min(60 * self._errors, MAX_BACKOFF_S))
+
+    # ------------------------------------------------------------------ ciclo
+    def _budget_ok(self) -> tuple[bool, str]:
+        today = start_of_today()
+        spent = self.ctx.db.cost_since(today, self.account_id)
+        if self.cfg.daily_budget_usd and spent >= self.cfg.daily_budget_usd:
+            return False, f"Presupuesto diario de la sesión agotado (${spent:.3f})"
+        total = self.ctx.db.cost_since(today)
+        if self.ctx.settings.global_daily_budget_usd and total >= self.ctx.settings.global_daily_budget_usd:
+            return False, f"Presupuesto global diario agotado (${total:.3f})"
+        return True, ""
+
+    async def _cycle(self) -> None:
+        s = self.ctx.settings
+        self._expire_pending()
+        if self.cfg.require_approval and self.status.pending:
+            self.status.detail = "Esperando tu aprobación"
+            return
+        if not self.limiter.allowed():
+            self.status.detail = f"Límite por hora alcanzado ({self.limiter.max_per_hour}/h)"
+            return
+        ok, why = self._budget_ok()
+        if not ok:
+            self.pause()
+            self.status.detail = why
+            return
+
+        self.status.detail = "Consultando canal"
+        self._channel = await self.ctx.kick.get_channel(self.account_id, self.cfg.channel_slug)
+        self.status.is_live = self._channel.is_live
+        if not self._channel.is_live and self.cfg.skip_if_not_live:
+            self.status.detail = "El canal no está en directo"
+            return
+
+        self.status.detail = "Capturando stream"
+        cap = await self._capturer.capture(want_audio=s.transcriber != "none")
+        try:
+            transcript = ""
+            if cap.audio_path:
+                self.status.detail = "Transcribiendo"
+                transcript, tcost = await self.ctx.transcriber.transcribe(cap.audio_path, cap.seconds)
+                if tcost:
+                    self.ctx.db.log_usage(self.account_id, "transcribe", tcost)
+            self.status.last_transcript = transcript[-400:]
+            if not transcript and not cap.frame_jpeg:
+                self.status.detail = "Captura vacía; se omite"
+                return
+
+            self.status.detail = "Generando comentario"
+            result = await self.ctx.provider.generate(
+                system_prompt(self.cfg),
+                user_text(transcript, self.memory.items(), self._channel.stream_title, self._channel.category),
+                cap.frame_b64,
+            )
+            cost = costs.cost_of(s, result.model, result.input_tokens, result.output_tokens)
+            self.ctx.db.log_usage(self.account_id, "vision", cost, result.input_tokens, result.output_tokens)
+            if result.refused:
+                self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, "", "skipped", "el modelo declinó")
+                self.status.detail = "El modelo declinó; se omite"
+                return
+            text = clean_output(result.text, self.cfg.max_chars)
+            if text is None:
+                self.status.detail = "La IA decidió no comentar (SKIP)"
+                return
+            if self.memory.is_repetitive(text):
+                self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, "skipped", "repetitivo")
+                self.status.detail = "Comentario descartado por repetitivo"
+                return
+
+            if self.cfg.require_approval:
+                self.status.pending.append(PendingMessage(
+                    id=uuid.uuid4().hex[:10], text=text, created_at=time.time(),
+                    frame_b64=cap.frame_b64, transcript=transcript[-300:],
+                ))
+                self.status.detail = "Comentario listo; esperando aprobación"
+            else:
+                await self._send(text)
+        finally:
+            cap.cleanup()
+
+    async def _send(self, text: str) -> None:
+        if self.ctx.panic:
+            raise RuntimeError("Pánico activo: no se envía nada")
+        if not self.limiter.allowed():
+            raise RuntimeError("Límite por hora alcanzado")
+        if self._channel is None:
+            self._channel = await self.ctx.kick.get_channel(self.account_id, self.cfg.channel_slug)
+        try:
+            await self.ctx.kick.send_chat(self.account_id, self._channel.broadcaster_user_id, text)
+        except KickAPIError as exc:
+            self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, "failed", str(exc))
+            raise
+        self.limiter.record()
+        self.memory.add(text)
+        self.status.last_comment = text
+        self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, "sent")
+        log.info("[%s -> %s] enviado: %s", self.username, self.cfg.channel_slug, text)
+        self.status.detail = "Mensaje enviado"
+
+    # ------------------------------------------------------------------ aprobación
+    def _expire_pending(self) -> None:
+        now = time.time()
+        for p in [p for p in self.status.pending if now - p.created_at > PENDING_TTL_S]:
+            self.status.pending.remove(p)
+            self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, p.text, "rejected", "caducado")
+
+    async def approve(self, pending_id: str, edited_text: str | None = None) -> None:
+        p = next((p for p in self.status.pending if p.id == pending_id), None)
+        if p is None:
+            raise KeyError("Mensaje pendiente no encontrado (¿caducó?)")
+        text = clean_output(edited_text, self.cfg.max_chars) if edited_text else p.text
+        if not text:
+            raise ValueError("Texto vacío o no válido")
+        self.status.pending.remove(p)
+        await self._send(text)
+        self._wake.set()
+
+    def reject(self, pending_id: str) -> None:
+        p = next((p for p in self.status.pending if p.id == pending_id), None)
+        if p:
+            self.status.pending.remove(p)
+            self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, p.text, "rejected", "manual")
+            self._wake.set()
