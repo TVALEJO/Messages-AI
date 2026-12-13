@@ -20,7 +20,7 @@ jobs:
       - name: Comprobar versión
         shell: pwsh
         run: |
-          $v = (Select-String -Path app/version.py -Pattern '"(.+)"').Matches[0].Groups[1].Value
+          $v = (Select-String -Path app/version.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
           if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "app/version.py dice $v pero la etiqueta es $env:GITHUB_REF_NAME" }
       - name: Instalar
         run: pip install -r requirements-dev.txt pyinstaller
