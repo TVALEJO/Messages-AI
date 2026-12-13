@@ -36,9 +36,12 @@ FORMAT = "messages-ai-sync"
 OnApplied = Callable[[bool, list[int]], Awaitable[None]]
 
 
-def _fresh(tok: dict) -> float:
-    """Momento del último cambio del token (los antiguos no traen updated_at: ~1 h antes de caducar)."""
-    return float(tok.get("updated_at") or (tok.get("expires_at", 0) - 3600))
+def _fresh(tok: dict) -> tuple[int, float]:
+    """Orden de "más reciente": los tokens con updated_at (v1.3+) ganan a los antiguos;
+    entre dos antiguos, el que caduca más tarde."""
+    if tok.get("updated_at"):
+        return 1, float(tok["updated_at"])
+    return 0, float(tok.get("expires_at", 0))
 
 
 class GoogleSync:
