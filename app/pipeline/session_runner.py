@@ -227,7 +227,8 @@ class SessionRunner:
                 user_text(transcript, self.memory.items(), self._channel.stream_title, self._channel.category),
                 cap.frame_b64,
             )
-            cost = costs.cost_of(s, result.model, result.input_tokens, result.output_tokens)
+            cost = costs.cost_of(s, result.model, result.input_tokens, result.output_tokens,
+                                 local=getattr(self.ctx.provider, "local", False))
             self.ctx.db.log_usage(self.account_id, "vision", cost, result.input_tokens, result.output_tokens)
             if result.refused:
                 self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, "", "skipped", "el modelo declinó")

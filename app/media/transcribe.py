@@ -1,4 +1,5 @@
-"""Transcripción: Whisper local (faster-whisper) o API de OpenAI."""
+"""Transcripción: Whisper local (faster-whisper) o cualquier API compatible con OpenAI
+(/audio/transcriptions): OpenAI, Groq, Together, Ollama o una URL propia."""
 from __future__ import annotations
 
 import asyncio
@@ -36,7 +37,7 @@ class LocalWhisper:
             except ImportError as exc:
                 raise RuntimeError(
                     "faster-whisper no está instalado: pip install faster-whisper "
-                    "(o usa TRANSCRIBER=openai)"
+                    "(o usa TRANSCRIBER=groq / openai)"
                 ) from exc
             device = self._s.whisper_device
             log.info("Cargando Whisper local '%s' (%s)...", self._s.whisper_local_model, device)
@@ -57,25 +58,26 @@ class LocalWhisper:
             return await asyncio.to_thread(self._run, audio), 0.0
 
 
-class OpenAITranscriber:
-    def __init__(self, s: Settings) -> None:
-        from openai import AsyncOpenAI
+class OpenAICompatTranscriber:
+    def __init__(self, s: Settings, client=None) -> None:
+        self._model = s.resolved_transcribe_model()
+        self._price = s.resolved_transcribe_price()
+        if client is None:
+            from openai import AsyncOpenAI
 
-        self._s = s
-        self._client = AsyncOpenAI(api_key=s.openai_api_key.get_secret_value())
+            client = AsyncOpenAI(api_key=s.resolved_transcribe_key(),
+                                 base_url=s.resolved_transcribe_base_url(), timeout=60.0)
+        self._client = client
 
     async def transcribe(self, audio: Path, seconds: int) -> tuple[str, float]:
         with audio.open("rb") as f:
-            res = await self._client.audio.transcriptions.create(
-                model=self._s.openai_transcribe_model, file=f
-            )
-        cost = seconds / 60 * self._s.openai_transcribe_price_per_min
-        return (res.text or "").strip(), cost
+            res = await self._client.audio.transcriptions.create(model=self._model, file=f)
+        return (getattr(res, "text", "") or "").strip(), seconds / 60 * self._price
 
 
 def build_transcriber(s: Settings) -> Transcriber:
     if s.transcriber == "local":
         return LocalWhisper(s)
-    if s.transcriber == "openai":
-        return OpenAITranscriber(s)
-    return NoTranscriber()
+    if s.transcriber == "none":
+        return NoTranscriber()
+    return OpenAICompatTranscriber(s)

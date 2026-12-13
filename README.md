@@ -17,8 +17,8 @@ Herramienta local (corre en tu PC) que mira un directo de Kick, entiende lo que 
 | Persistencia | **SQLite** (stdlib) | No hay que instalar nada. Es transaccional y guarda cuentas, configuración, historial y costes. |
 | Tokens | **Fernet** (`cryptography`) | Cifrado autenticado en reposo. La clave vive en `.env`, no en la base de datos. |
 | Stream | **streamlink** → **yt-dlp** de respaldo → **ffmpeg** | Ver [Estabilidad frente a Cloudflare](#estabilidad-frente-a-cloudflare). |
-| Transcripción | **faster-whisper** local (gratis) o API de OpenAI | Local no cuesta nada por minuto. La API es más ligera para el PC. |
-| Visión | **Claude** (`anthropic`) por defecto, OpenAI opcional | Se cambia en `.env` sin tocar código. |
+| Transcripción | **faster-whisper** local (gratis), o por API: OpenAI, Groq, Together, Ollama o una compatible | Local no cuesta nada por minuto. Por API se libera el PC. |
+| Visión | **Claude** por defecto; también OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI, Together, Ollama, LM Studio o cualquier API compatible con OpenAI | Se cambia en `.env` sin tocar código (ver [Proveedores de IA](#proveedores-de-ia)). |
 
 ## Arquitectura
 
@@ -59,10 +59,11 @@ kickcomment/
 │   │   └── api.py           # TokenManager (auto-refresh) + KickClient (users, channels, chat)
 │   ├── media/
 │   │   ├── capture.py       # streamlink/yt-dlp → URL HLS; ffmpeg → audio.wav + frame.jpg
-│   │   └── transcribe.py    # faster-whisper local | OpenAI | none
+│   │   └── transcribe.py    # faster-whisper local | API compatible con OpenAI | none
 │   ├── ai/
 │   │   ├── prompt.py        # prompt del comentarista, limpieza y truncado para Kick
-│   │   ├── providers.py     # Anthropic (con fallback server-side) | OpenAI
+│   │   ├── providers.py     # Anthropic | cliente compatible con OpenAI que se adapta solo
+│   │   ├── presets.py       # URLs y particularidades de cada proveedor
 │   │   └── costs.py         # precios y estimación USD/hora
 │   ├── pipeline/
 │   │   ├── limits.py        # intervalos con jitter, límite/hora, detector de repeticiones
@@ -70,7 +71,7 @@ kickcomment/
 │   │   └── manager.py       # sesiones paralelas, pánico, snapshot para la UI
 │   └── main.py              # FastAPI: OAuth, API REST, seguridad localhost
 ├── static/                  # index.html, app.js, style.css
-├── tests/                   # 24 pruebas (pytest + respx, sin red)
+├── tests/                   # 44 pruebas (pytest + respx, sin red)
 ├── scripts/gen_key.py       # genera TOKEN_ENCRYPTION_KEY
 ├── .env.example
 ├── requirements.txt / requirements-dev.txt
@@ -109,7 +110,7 @@ python -m scripts.gen_key      # copia la salida en TOKEN_ENCRYPTION_KEY
 notepad .env
 ```
 
-Obligatorias: `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` y la key de tu proveedor de IA (`ANTHROPIC_API_KEY` o `OPENAI_API_KEY`). Si falta alguna, la app se niega a arrancar y te dice cuál falta.
+Obligatorias: `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` más `AI_PROVIDER`, `AI_API_KEY` y `AI_MODEL` (ver [Proveedores de IA](#proveedores-de-ia)). Si falta alguna, la app se niega a arrancar y te dice cuál falta.
 
 > Guarda una copia de `TOKEN_ENCRYPTION_KEY`. Si la pierdes o la cambias, los tokens guardados no se pueden descifrar y tendrás que reconectar las cuentas.
 
@@ -142,6 +143,53 @@ Cubren PKCE y la URL de autorización, el cifrado, la validación de la config, 
 1. `streamlink --stream-url https://kick.com/<canal_en_directo> 480p,worst` debe imprimir una URL `https://…m3u8`.
 2. Activa una sesión con «Aprobar cada mensaje» en un canal en directo y revisa la transcripción y los comentarios propuestos durante un rato.
 
+## Proveedores de IA
+
+Elige el proveedor en `.env` con `AI_PROVIDER`, pon su key en `AI_API_KEY` y el modelo exacto en `AI_MODEL`, tal como aparece en la lista de modelos de tu proveedor. Las URLs de cada preset salen de su documentación oficial.
+
+| `AI_PROVIDER` | Proveedor | URL base (preset) | Imagen | Transcripción |
+|---|---|---|---|---|
+| `anthropic` | Anthropic (Claude) | SDK oficial | ✅ | — |
+| `openai` | OpenAI | SDK oficial | ✅ | ✅ `whisper-1` |
+| `gemini` | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | ✅ | — |
+| `groq` | Groq | `https://api.groq.com/openai/v1` | ✅ (modelos de visión) | ✅ `whisper-large-v3-turbo` |
+| `openrouter` | OpenRouter (cientos de modelos) | `https://openrouter.ai/api/v1` | ✅ según modelo | — |
+| `mistral` | Mistral | `https://api.mistral.ai/v1` | ✅ (Pixtral) | — |
+| `deepseek` | DeepSeek | `https://api.deepseek.com` | ❌ solo texto | — |
+| `xai` | xAI (Grok) | `https://api.x.ai/v1` | ✅ según modelo | — |
+| `together` | Together AI | `https://api.together.ai/v1` | ✅ según modelo | ✅ |
+| `ollama` | Ollama (local, gratis) | `http://localhost:11434/v1/` | ✅ (llava, qwen-vl…) | ✅ |
+| `lmstudio` | LM Studio (local, gratis) | `http://localhost:1234/v1` | ✅ según modelo | — |
+| `custom` | Cualquier API compatible con OpenAI (vLLM, LocalAI, LiteLLM, Azure…) | `AI_BASE_URL` | ✅/❌ | con `TRANSCRIBER=custom` |
+
+Cómo maneja las diferencias entre proveedores:
+- **Se adapta solo.** Si un proveedor rechaza `max_tokens` o `max_completion_tokens`, reintenta con el otro. Si rechaza el formato de la imagen, prueba el formato alternativo. Si el modelo no acepta imágenes, sigue solo con la transcripción. En todos los casos recuerda lo que funcionó para las siguientes peticiones.
+- Con modelos sin visión, o con `AI_VISION=false`, los comentarios se basan en lo que se oye y en el título del stream.
+- Los bloques `<think>…</think>` de los modelos de razonamiento locales se eliminan antes de publicar.
+- **Coste:** los proveedores locales cuestan $0. Para modelos que no están en la tabla interna, pon su precio en `AI_PRICE_INPUT_PER_MTOK` y `AI_PRICE_OUTPUT_PER_MTOK`. Si no lo pones, la interfaz muestra una estimación conservadora marcada como «precio aproximado».
+- La configuración antigua (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_VISION_MODEL`) sigue funcionando.
+
+Ejemplos de `.env`:
+
+```ini
+# Groq para comentar y también para transcribir (rápido y barato)
+AI_PROVIDER=groq
+AI_API_KEY=gsk_...
+AI_MODEL=<un modelo de visión de Groq>
+TRANSCRIBER=groq
+
+# Todo local y gratis con Ollama (sin claves)
+AI_PROVIDER=ollama
+AI_MODEL=llava
+TRANSCRIBER=local
+
+# Un servidor propio compatible con OpenAI
+AI_PROVIDER=custom
+AI_BASE_URL=http://localhost:8000/v1
+AI_API_KEY=lo-que-pida-tu-servidor
+AI_MODEL=mi-modelo
+```
+
 ## Estabilidad frente a Cloudflare
 
 - **Solo el paso de resolver la URL toca `kick.com`**: streamlink, y yt-dlp con `curl-cffi` como respaldo, que imita la huella TLS de un navegador. El vídeo en sí se descarga desde la CDN de **AWS IVS** (`*.live-video.net`), que no pasa por Cloudflare.
@@ -159,6 +207,8 @@ Supuestos de la estimación: ~2.200 tokens de entrada (prompt, transcripción y 
 |---|---|---|---|
 | `claude-opus-5-5` (por defecto) | $4 / $20 | ~$0,021 | ~$0,36 |
 | `claude-haiku-5-5` | $0,10 / $0,50 | ~$0,0005 | ~$0,01 |
+| Ollama / LM Studio (local) | gratis | $0 | $0 (usa tu CPU/GPU) |
+| Otros (Gemini, Groq, OpenRouter…) | según el modelo | define `AI_PRICE_*` para verlo exacto | — |
 
 Hay tres límites que cortan el gasto: el **presupuesto diario por sesión** (UI), el **presupuesto global diario** (`GLOBAL_DAILY_BUDGET_USD`) y el **límite de mensajes por hora**. Además, si la sesión no puede enviar (límite alcanzado, mensaje pendiente de aprobar o canal offline), **no llama a la IA**. Whisper local no tiene coste por minuto.
 
@@ -205,7 +255,7 @@ Recomendaciones: **pide permiso al streamer** o usa la herramienta en canales do
 | El login vuelve con error de redirect | `KICK_REDIRECT_URI` no coincide exactamente con la URL configurada en tu app de Kick. |
 | «No se pudo descifrar el token» | Cambiaste `TOKEN_ENCRYPTION_KEY`. Reconecta la cuenta. |
 | Sesión pausada con 403 | Ban, timeout o chat restringido (solo seguidores o subs). Revisa la cuenta en Kick. |
-| Whisper lento | Usa `WHISPER_LOCAL_MODEL=base` o `tiny`, `WHISPER_DEVICE=cuda`, o `TRANSCRIBER=openai`. |
+| Whisper lento | Usa `WHISPER_LOCAL_MODEL=base` o `tiny`, `WHISPER_DEVICE=cuda`, o transcripción en la nube (`TRANSCRIBER=groq`). |
 
 ## Licencia y créditos
 
