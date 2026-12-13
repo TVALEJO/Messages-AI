@@ -1,5 +1,7 @@
 # Build oficial: al subir una etiqueta vX.Y.Z construye MessagesAI.exe con las apps de Kick y
-# Google integradas (secretos del repositorio) y lo publica en el Release.
+# Google integradas (secretos del repositorio) y publica en el Release:
+#   MessagesAI.exe, messages-ai-vX.Y.Z.zip (código) y un .sha256 de cada uno.
+# Una etiqueta con guion (v1.4.0-beta.1) se publica como pre-release (canal beta).
 #   Secretos (Settings > Secrets and variables > Actions):
 #     KICK_CLIENT_ID, KICK_CLIENT_SECRET            obligatorios
 #     GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET        opcionales (login con Google / sincronizar)
@@ -35,6 +37,8 @@ jobs:
         run: python -m scripts.build_exe --require-kick
       - name: Autodiagnóstico
         run: dist\MessagesAI.exe --selftest
+      - name: Zip del código y SHA-256
+        run: python -m scripts.package_release
       - name: Publicar en el Release
         shell: pwsh
         env:
@@ -42,6 +46,8 @@ jobs:
         run: |
           gh release view $env:GITHUB_REF_NAME *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $env:GITHUB_REF_NAME --title "Messages AI $env:GITHUB_REF_NAME" --generate-notes
+            $pre = @()
+            if ($env:GITHUB_REF_NAME -match '-') { $pre = @('--prerelease') }  # v1.4.0-beta.1 -> canal beta
+            gh release create $env:GITHUB_REF_NAME --title "Messages AI $env:GITHUB_REF_NAME" --generate-notes @pre
           }
-          gh release upload $env:GITHUB_REF_NAME dist/MessagesAI.exe --clobber
+          gh release upload $env:GITHUB_REF_NAME (Get-ChildItem dist -File | Where-Object { $_.Name -match '\.(exe|zip|sha256)$' }).FullName --clobber
