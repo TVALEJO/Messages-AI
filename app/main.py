@@ -57,8 +57,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transcriber=build_transcriber(s), provider=build_provider(s),
         )
         state["ctx"], state["mgr"], state["cipher"] = ctx, SessionManager(ctx), cipher
-        log.info("Listo en http://localhost:%s  (modelo: %s, transcripción: %s)",
-                 s.port, ctx.provider.model, s.transcriber)
+        log.info("Listo en http://localhost:%s  (IA: %s · %s, transcripción: %s)",
+                 s.port, getattr(ctx.provider, "label", s.ai_provider), ctx.provider.model, s.transcriber)
         yield
         await state["mgr"].stop_all()
         await http.aclose()

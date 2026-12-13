@@ -127,11 +127,13 @@ class SessionManager:
                 "sent_last_hour": self.ctx.db.sent_count_since(acc.id, time.time() - 3600),
                 "cost_today": round(self.ctx.db.cost_since(today, acc.id), 4),
                 "estimate": costs.estimate_hourly(s, model, cfg.min_interval_s, cfg.max_interval_s,
-                                                  min(cfg.max_per_hour, s.max_messages_per_hour_cap)),
+                                                  min(cfg.max_per_hour, s.max_messages_per_hour_cap),
+                                                  local=getattr(self.ctx.provider, "local", False)),
             })
         return {
             "panic": self.ctx.panic,
             "model": model,
+            "provider": getattr(self.ctx.provider, "label", s.ai_provider),
             "transcriber": s.transcriber,
             "cost_today_total": round(self.ctx.db.cost_since(today), 4),
             "global_daily_budget_usd": s.global_daily_budget_usd,

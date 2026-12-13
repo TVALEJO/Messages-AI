@@ -94,7 +94,7 @@ function renderPending(a, el) {
 function render(data) {
   $("#panicBanner").classList.toggle("hidden", !data.panic);
   $("#globals").textContent =
-    `Modelo: ${data.model} · Transcripción: ${data.transcriber} · Gasto hoy: $${data.cost_today_total.toFixed(3)} / $${data.global_daily_budget_usd} · ` +
+    `IA: ${data.provider} · ${data.model} · Transcripción: ${data.transcriber} · Gasto hoy: $${data.cost_today_total.toFixed(3)} / $${data.global_daily_budget_usd} · ` +
     `Intervalo mínimo global: ${data.min_interval_floor}s · Tope: ${data.max_per_hour_cap}/h`;
   const main = $("#accounts");
   if (!data.accounts.length) {
@@ -122,7 +122,7 @@ function render(data) {
     $(".stats", el).replaceChildren(
       stat("enviados última hora", `${a.sent_last_hour} / ${Math.min(a.config.max_per_hour, data.max_per_hour_cap)}`),
       stat("gasto hoy", `$${a.cost_today.toFixed(3)} / $${a.config.daily_budget_usd}`),
-      stat("estimado por hora", `$${a.estimate.usd_per_hour}`),
+      stat(a.estimate.price_known ? "estimado por hora" : "estimado por hora (precio aproximado: define AI_PRICE_*)", `$${a.estimate.usd_per_hour}`),
       stat("coste por comentario", `$${a.estimate.usd_per_call}`),
     );
     $(".transcript", el).textContent = a.last_transcript || "—";
