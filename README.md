@@ -99,6 +99,7 @@ No necesitas Python ni editar archivos.
    - **Conectar con Kick**: te lleva a Kick, inicias sesión y vuelves. No hay que crear ninguna app ni copiar claves.
    - **Pega tu API key** (Claude, OpenAI, Gemini, Groq, OpenRouter, xAI, DeepSeek, Mistral, Together…). Se detecta sola de qué proveedor es, se comprueba que funciona, se elige un modelo de su lista real y se guarda cifrada. Puedes cambiar el modelo en la lista desplegable. Para Ollama o LM Studio elige el proveedor y se listan los modelos que tengas instalados.
      - La key solo se prueba contra los proveedores que encajan con su formato (`sk-ant-` → Anthropic, `gsk_` → Groq, `sk-or-` → OpenRouter, `AIza` → Gemini, `xai-` → xAI…). Una `sk-` genérica se prueba en OpenAI y luego en DeepSeek.
+     - **Puedes añadir varias keys** (del mismo proveedor o de distintos): forman un pool. Ver [Pool de APIs](#pool-de-apis).
 5. Elige la cuenta en la barra lateral, configura el canal y pulsa **Activar**.
 6. **¿Más cuentas?** Pulsa **Añadir cuenta**: se abre el login de Kick en una ventana privada (Chrome, Edge, Brave o Firefox) para que no se mezcle con la sesión que ya tienes abierta. **No hace falta crear otra app de Kick**: la misma app sirve para todas tus cuentas.
 
@@ -178,7 +179,19 @@ Desde el código no hay apps integradas: pon `KICK_CLIENT_ID`/`KICK_CLIENT_SECRE
 3. **Activar**. Después la sesión espera un intervalo aleatorio entre el mínimo y el máximo.
 4. Con «Aprobar cada mensaje» verás el frame y el comentario propuesto: puedes **editarlo**, **enviarlo** o **descartarlo** (caduca a los 3 minutos).
 5. **PÁNICO** (o `Ctrl+Shift+X`) detiene todas las sesiones al instante.
-6. **Inteligencia artificial** (barra lateral) cambia la key o el modelo. **Ajustes**: actualizaciones y tema oscuro, claro o el del sistema.
+6. **APIs de IA** (barra lateral) es el gestor de keys: añadir, quitar, activar o desactivar, elegir la principal y el modelo de cada una. **Ajustes**: actualizaciones y tema oscuro, claro o el del sistema.
+
+## Pool de APIs
+
+En **APIs de IA** puedes tener varias API keys a la vez (hasta 50), de uno o de varios proveedores.
+
+- **Añadir**: pega la key y se añade sola: se detecta el proveedor, se comprueba que funciona y se elige un modelo. Puedes ponerle un nombre.
+- **Sin duplicados**: si pegas una key que ya está, sale el error «Esta API ya existe en el pool» y no se añade (se comprueba antes de llamar al proveedor). Con Ollama o LM Studio, lo que no se puede repetir es el mismo servidor.
+- **Pool automático** (activado por defecto): las peticiones se reparten por turnos entre las keys activas. Si una falla por límite de uso (429), falta de saldo (402), key no válida (401/403), caída del proveedor (5xx) o sin conexión, se usa la siguiente al momento y la que falló descansa: lo que indique el proveedor o 60 s si es un límite, 30 s si es una caída y 30 min si es saldo o key. Un error de la propia petición no cambia de key.
+- **Pool automático desactivado**: solo se usa la key **principal** (la primera activa). «Hacer principal» la cambia.
+- Cada key muestra su estado (funciona, en pausa con la cuenta atrás, con errores), usos y fallos. Las keys nunca se muestran completas.
+- Se guardan cifradas en `data/user_settings.json` y, si usas Google, se sincronizan con tus otros PCs.
+- Si tenías una key de una versión anterior, pasa a ser la primera del pool sin hacer nada.
 
 ## Actualizaciones
 
