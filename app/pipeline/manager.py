@@ -24,8 +24,8 @@ class AppContext:
     http: Any            # httpx.AsyncClient
     tokens: Any          # TokenManager
     kick: Any            # KickClient (o un doble en tests)
-    transcriber: Transcriber
-    provider: VisionProvider
+    transcriber: Transcriber | None
+    provider: VisionProvider | None
     panic: bool = False
 
 
@@ -106,7 +106,7 @@ class SessionManager:
     def snapshot(self) -> dict:
         s = self.ctx.settings
         today = start_of_today()
-        model = self.ctx.provider.model
+        model = self.ctx.provider.model if self.ctx.provider else ""
         accounts = []
         for acc in self.ctx.db.list_accounts():
             cfg = self.ctx.db.get_config(acc.id)
@@ -133,7 +133,7 @@ class SessionManager:
         return {
             "panic": self.ctx.panic,
             "model": model,
-            "provider": getattr(self.ctx.provider, "label", s.ai_provider),
+            "provider": getattr(self.ctx.provider, "label", s.ai_provider) if self.ctx.provider else "sin configurar",
             "transcriber": s.transcriber,
             "cost_today_total": round(self.ctx.db.cost_since(today), 4),
             "global_daily_budget_usd": s.global_daily_budget_usd,

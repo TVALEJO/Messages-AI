@@ -11,13 +11,40 @@
   <h1>Messages AI</h1>
   <div id="globals"></div>
   <div class="actions">
-    <a class="btn" href="/login" target="_blank" rel="noopener" title="Abre el login de Kick. Para otra cuenta usa una ventana privada.">+ Conectar cuenta</a>
+    <a class="btn" href="/login" target="_blank" rel="noopener" title="Abre el login de Kick. Para otra cuenta usa una ventana privada.">+ Conectar con Kick</a>
+    <span id="googleBox" class="hidden">
+      <a class="btn ghost" id="googleLogin" href="/google/login" target="_blank" rel="noopener" title="Guarda cuentas, ajustes y API keys en tu Google Drive para usarlos en cualquier PC">Entrar con Google</a>
+      <span id="googleUser" class="muted hidden"></span>
+      <button class="btn ghost hidden" id="googleSync" title="Sincronizar ahora con Google">⟳</button>
+      <button class="btn ghost hidden" id="googleLogout" title="Dejar de sincronizar en este PC">Salir</button>
+    </span>
+    <button class="btn ghost" id="setupBtn" title="Proveedor de IA, API key y transcripción">⚙ IA</button>
     <button class="btn ghost" id="copyLogin" title="Copia el enlace para pegarlo en una ventana privada">Copiar enlace de login</button>
     <button class="btn panic" id="panicBtn" title="Detiene todas las sesiones (Ctrl+Shift+X)">PÁNICO</button>
   </div>
 </header>
 <div id="updateBanner" class="banner update hidden"></div>
 <div id="panicBanner" class="banner hidden">Pánico activo: todas las sesiones están detenidas. <button class="btn ghost" id="clearPanic">Desactivar pánico</button></div>
+<section id="setup" class="card setup hidden">
+  <h2>Configuración</h2>
+  <p id="kickWarn" class="error hidden">Esta copia no trae la conexión con Kick integrada. Descarga MessagesAI.exe desde la página de Releases de GitHub.</p>
+  <p id="googleHint" class="hidden">¿Ya usaste Messages AI en otro PC? <a class="btn" href="/google/login" target="_blank" rel="noopener">Entrar con Google</a> y se recupera todo (cuentas, ajustes y API keys).</p>
+  <ol class="steps">
+    <li id="stepKick"><b>Conecta tu cuenta de Kick.</b> Te lleva a Kick, inicias sesión y vuelves solo.
+      <a class="btn" href="/login" target="_blank" rel="noopener">Conectar con Kick</a> <span class="ok muted"></span></li>
+    <li id="stepAI"><b>Elige tu IA y pega tu API key</b> (se guarda cifrada en este PC).
+      <form id="aiForm" class="cfg">
+        <label>Proveedor<select name="provider"></select></label>
+        <label>API key<input name="api_key" type="password" autocomplete="off" placeholder="pega tu key"></label>
+        <label>Modelo<input name="model" placeholder="nombre del modelo"></label>
+        <label class="baseurl hidden">URL base<input name="base_url" placeholder="https://…/v1"></label>
+        <label>Audio del stream<select name="transcriber"></select></label>
+        <label class="tkey hidden">API key de transcripción<input name="transcribe_api_key" type="password" autocomplete="off" placeholder="vacío = la misma de arriba"></label>
+        <div class="wide row"><button class="btn" type="submit">Guardar IA</button><span class="saved muted"></span></div>
+      </form>
+    </li>
+  </ol>
+</section>
 <main id="accounts"><p class="muted">Cargando…</p></main>
 
 <template id="cardTpl">

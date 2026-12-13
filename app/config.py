@@ -1,4 +1,9 @@
-"""Configuración global leída de .env (nada de secretos hardcodeados)."""
+"""Configuración global.
+
+Orden de prioridad: ajustes del panel (data/user_settings.json) > variables de entorno > .env.
+Las credenciales de Kick vienen integradas en el .exe oficial (app/kick_builtin.py) y la clave
+de cifrado se genera sola en data/secret.key: el usuario normal no toca ningún archivo.
+"""
 from __future__ import annotations
 
 import sys
@@ -6,9 +11,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from cryptography.fernet import Fernet
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from . import kick_builtin
 from .ai.presets import PRESETS, Preset
 
 FROZEN = bool(getattr(sys, "frozen", False))  # True dentro del .exe (PyInstaller)
@@ -40,6 +47,11 @@ class Settings(BaseSettings):
     kick_oauth_base: str = "https://id.kick.com"
     kick_api_base: str = "https://api.kick.com"
     kick_scopes: str = "user:read channel:read chat:write"
+
+    # --- Google (login para sincronizar entre PCs; cliente "Desktop app") ---
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
+    google_redirect_uri: str = "http://127.0.0.1:8421/google/callback"
 
     # --- Cifrado de tokens (Fernet). Genera con: python -m scripts.gen_key ---
     token_encryption_key: SecretStr = SecretStr("")
@@ -101,6 +113,26 @@ class Settings(BaseSettings):
         v.mkdir(parents=True, exist_ok=True)
         (v / "tmp").mkdir(exist_ok=True)
         return v
+
+    @model_validator(mode="after")
+    def _auto_defaults(self) -> "Settings":
+        # Kick: si el .env no trae credenciales, se usan las integradas en el .exe oficial
+        if not self.kick_client_id and kick_builtin.CLIENT_ID:
+            self.kick_client_id = kick_builtin.CLIENT_ID
+            self.kick_client_secret = SecretStr(kick_builtin.CLIENT_SECRET)
+        if not self.google_client_id and kick_builtin.GOOGLE_CLIENT_ID:
+            self.google_client_id = kick_builtin.GOOGLE_CLIENT_ID
+            self.google_client_secret = SecretStr(kick_builtin.GOOGLE_CLIENT_SECRET)
+        # Clave de cifrado: se genera una vez y se guarda en data/secret.key
+        if not self.token_encryption_key.get_secret_value():
+            self.token_encryption_key = SecretStr(_local_key(self.data_dir))
+        return self
+
+    @property
+    def kick_source(self) -> str:
+        if not self.kick_client_id:
+            return "none"
+        return "builtin" if self.kick_client_id == kick_builtin.CLIENT_ID else "env"
 
     @property
     def db_path(self) -> Path:
@@ -171,15 +203,21 @@ class Settings(BaseSettings):
         return 0.006 if self.transcriber == "openai" else 0.0
 
     # ------------------------------------------------------------------ validación
-    def missing_required(self) -> list[str]:
-        """Devuelve la lista de variables obligatorias que faltan o son incoherentes."""
+    def missing_kick(self) -> list[str]:
         missing = []
         if not self.kick_client_id:
             missing.append("KICK_CLIENT_ID")
         if not self.kick_client_secret.get_secret_value():
             missing.append("KICK_CLIENT_SECRET")
-        if not self.token_encryption_key.get_secret_value():
-            missing.append("TOKEN_ENCRYPTION_KEY")
+        return missing
+
+    def missing_required(self) -> list[str]:
+        """Todo lo que falta: Kick + IA."""
+        return self.missing_kick() + self.missing_ai()
+
+    def missing_ai(self) -> list[str]:
+        """Lo que falta para generar comentarios (se rellena desde el panel)."""
+        missing = []
         if not self.resolved_ai_key():
             missing.append(f"AI_API_KEY (proveedor {self.ai_provider})")
         if not self.resolved_ai_model():
@@ -196,6 +234,28 @@ class Settings(BaseSettings):
         return missing
 
 
+def _local_key(data_dir: Path) -> str:
+    p = data_dir / "secret.key"
+    if p.exists():
+        key = p.read_text(encoding="utf-8").strip()
+        if key:
+            return key
+    key = Fernet.generate_key().decode()
+    p.write_text(key, encoding="utf-8")
+    return key
+
+
+def load_settings(**overrides) -> Settings:
+    """Settings con los ajustes del panel aplicados encima del entorno/.env."""
+    from . import user_settings
+
+    base = Settings(**overrides)
+    ui = user_settings.load(base.data_dir, base.token_encryption_key.get_secret_value())
+    if not ui:
+        return base
+    return Settings(**{**ui, **overrides})
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return load_settings()

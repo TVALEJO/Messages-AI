@@ -69,105 +69,114 @@ kickcomment/
 │   │   ├── limits.py        # intervalos con jitter, límite/hora, detector de repeticiones
 │   │   ├── session_runner.py# bucle de una sesión
 │   │   └── manager.py       # sesiones paralelas, pánico, snapshot para la UI
+│   ├── cloud/
+│   │   ├── google.py        # login con Google (escritorio, PKCE) + Drive appDataFolder
+│   │   └── sync.py          # sincroniza cuentas, ajustes y keys entre PCs
+│   ├── kick_builtin.py      # apps de Kick/Google integradas en el .exe oficial
+│   ├── user_settings.py     # IA elegida en el panel (keys cifradas)
 │   └── main.py              # FastAPI: OAuth, API REST, seguridad localhost
 ├── static/                  # index.html, app.js, style.css
-├── tests/                   # 50 pruebas (pytest + respx, sin red)
+├── tests/                   # pruebas (pytest + respx, sin red; incluye 2 PCs con Drive simulado)
 ├── scripts/
 │   ├── gen_key.py           # genera TOKEN_ENCRYPTION_KEY
 │   └── build_exe.py         # construye dist/MessagesAI.exe (PyInstaller)
-├── launcher.py              # punto de entrada del .exe (primer arranque, avisos, autodiagnóstico)
+├── .github/workflows/       # tests en cada push; release.yml construye y publica el .exe
+├── launcher.py              # punto de entrada del .exe (abre el panel, avisos, autodiagnóstico)
 ├── .env.example
 ├── requirements.txt / requirements-dev.txt
 └── run.py
 ```
 
-## Opción rápida: ejecutable para Windows (.exe)
+## Uso normal: descargar y abrir (sin configurar nada)
 
-No necesitas instalar Python.
+No necesitas Python ni editar archivos.
 
-1. Descarga **`MessagesAI.exe`** desde [Releases](https://github.com/TVALEJO/messages-ai/releases/latest) y ponlo en una carpeta propia, por ejemplo `Documentos\MessagesAI`. Ahí se guardarán `.env` y `data/`.
-2. Instala **ffmpeg**: `winget install Gyan.FFmpeg`. También puedes copiar `ffmpeg.exe` en la misma carpeta que `MessagesAI.exe`.
-3. **Doble clic en `MessagesAI.exe`.** La primera vez crea `.env` con la clave de cifrado ya generada y lo abre en el Bloc de notas. Rellena tus datos de Kick y de IA (ver [Configuración](#configuración)), guarda y vuelve a abrirlo.
-4. A partir de ahí, cada doble clic abre el panel en el navegador. **La ventana negra es el programa**: muestra los logs y, si la cierras, se detiene. Si ya estaba abierto, solo abre el panel.
+1. Descarga **`MessagesAI.exe`** desde [Releases](https://github.com/TVALEJO/messages-ai/releases/latest) y ponlo en una carpeta propia, por ejemplo `Documentos\MessagesAI` (ahí se guarda `data/`).
+2. Instala **ffmpeg**: `winget install Gyan.FFmpeg`, o copia `ffmpeg.exe` en la misma carpeta que `MessagesAI.exe`.
+3. **Doble clic en `MessagesAI.exe`**: se abre el panel en el navegador.
+4. En el panel:
+   - **¿Ya lo usaste en otro PC?** Pulsa **Entrar con Google** y se recupera todo: cuentas de Kick, ajustes y API keys.
+   - **Conectar con Kick**: te lleva a Kick, inicias sesión y vuelves. No hay que crear ninguna app ni copiar claves.
+   - **Elige tu IA** (Claude, OpenAI, Gemini, Groq, Ollama…), pega tu API key y pulsa *Guardar IA*. Se guarda cifrada.
+5. Configura el canal en la tarjeta de la cuenta y pulsa **Activar**.
+
+**La ventana negra es el programa**: muestra los logs y, si la cierras, se detiene.
 
 Notas:
-- Windows SmartScreen puede avisar porque el ejecutable no está firmado: «Más información» → «Ejecutar de todas formas». Algunos antivirus marcan por error los ejecutables hechos con PyInstaller. Si no te fías, ejecuta desde el código o constrúyelo tú mismo (abajo).
-- El primer arranque de cada sesión tarda unos segundos porque el `.exe` se descomprime.
-- `MessagesAI.exe --selftest` comprueba que todo está incluido: streamlink con el plugin de Kick, yt-dlp, Whisper, los SDKs de IA y el panel.
-- Con la variable `MESSAGESAI_NO_BROWSER=1` arranca sin abrir el navegador, útil para iniciarlo con Windows.
+- Windows SmartScreen puede avisar porque el ejecutable no está firmado: «Más información» → «Ejecutar de todas formas».
+- `MessagesAI.exe --selftest` comprueba que todo está incluido (también si trae integradas las apps de Kick y Google).
+- Con `MESSAGESAI_NO_BROWSER=1` arranca sin abrir el navegador, útil para iniciarlo con Windows.
 
-**Construirlo tú mismo:**
+### Sincronizar entre PCs con Google
 
+Con **Entrar con Google**, Messages AI guarda un único archivo en la **carpeta privada de la app dentro de tu Google Drive** ([appDataFolder](https://developers.google.com/workspace/drive/api/guides/appdata)). No aparece entre tus archivos y **solo esta app puede leerlo**, y solo con tu cuenta de Google. Pide únicamente tu email/nombre y el permiso `drive.appdata`, no acceso al resto de tu Drive.
+
+- Se sincroniza solo cada 30 s y justo después de cada cambio. El botón ⟳ fuerza una sincronización.
+- Lo que cambias en un PC gana sobre la nube. Si borras una cuenta en un PC, se borra en los demás.
+- **Úsalo en un PC a la vez**: Kick renueva los tokens y cada PC adopta el más reciente al sincronizar.
+- «Salir» deja de sincronizar ese PC. No borra nada local ni en tu Drive.
+- Las API keys y los tokens van dentro de ese archivo, protegidos por tu cuenta de Google. Activa la verificación en dos pasos en Google.
+
+## Para el dueño del proyecto: integrar las apps de Kick y Google (una sola vez)
+
+Para que los usuarios solo pulsen botones, el `.exe` oficial lleva integradas **una** app de Kick y **un** cliente de Google. Los crea el dueño una vez y los guarda como secretos de GitHub. GitHub Actions construye el `.exe` con ellos y nunca se suben al código.
+
+**1. App de Kick** (lo exige Kick: el login necesita Client ID + Client Secret)
+1. <https://kick.com/settings/developer> (Kick exige tener 2FA) → *Create app*.
+2. Redirect URL: `http://localhost:8421/callback` (exactamente así; Kick la compara letra por letra).
+3. Scopes: `user:read`, `channel:read`, `chat:write`.
+
+**2. Cliente de Google** (opcional: activa *Entrar con Google*)
+1. <https://console.cloud.google.com/> → crea un proyecto → *APIs y servicios* → habilita **Google Drive API**.
+2. *Pantalla de consentimiento OAuth* / *Branding*: tipo **Externo**, nombre «Messages AI». Scopes: `openid`, `email`, `profile` y `.../auth/drive.appdata`.
+3. *Clientes* → *Crear cliente* → tipo **App de escritorio (Desktop app)**.
+4. **Publica la app** («Publicar app» → *En producción*). En modo *Testing*, Google limita a 100 usuarios de prueba y el acceso caduca a los 7 días. `drive.appdata` es un scope **no sensible**, así que Google no exige verificación (solo la de marca, si quieres que se vea tu logo).
+
+**3. Guardar los secretos en GitHub**: repositorio → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*:
+`KICK_CLIENT_ID`, `KICK_CLIENT_SECRET` y, si hiciste el paso 2, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+
+**4. Publicar**: sube la versión en `app/version.py`, haz commit y crea la etiqueta:
 ```powershell
-pip install -r requirements.txt pyinstaller
-python -m scripts.build_exe      # genera dist\MessagesAI.exe
+git tag v1.2.0
+git push origin v1.2.0
 ```
+El workflow [`release.yml`](.github/workflows/release.yml) pasa los tests, construye el `.exe` con las apps integradas, ejecuta el autodiagnóstico y lo sube al Release. Los usuarios con la versión anterior verán el aviso de actualización.
 
-## Instalación desde el código (Windows)
+> Seguridad: Google declara que el secreto de un cliente de escritorio no es confidencial. El de Kick va ofuscado dentro del `.exe`, pero alguien con experiencia podría extraerlo. Si pasa, regenera el secreto en Kick, actualiza el secreto de GitHub y publica una versión nueva.
 
-1. **Python 3.11 o superior**: instálalo desde python.org (marca «Add to PATH») o con `winget install Python.Python.3.12`.
-2. **ffmpeg**: `winget install Gyan.FFmpeg` (después abre una terminal nueva y comprueba con `ffmpeg -version`).
-3. En la carpeta del proyecto:
+## Instalación desde el código (desarrolladores)
+
+1. **Python 3.11 o superior** (`winget install Python.Python.3.12`) y **ffmpeg** (`winget install Gyan.FFmpeg`).
+2. En la carpeta del proyecto:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-`streamlink` y `yt-dlp` se instalan con pip dentro del entorno. `faster-whisper` descarga el modelo la primera vez (~500 MB con `small`). Si tienes GPU NVIDIA con CUDA, pon `WHISPER_DEVICE=cuda`.
-
-## Configuración
-
-### 1. Crea la app en Kick
-
-1. Ve a <https://kick.com/settings/developer> (Kick exige tener 2FA activado).
-2. Crea una app con la **Redirect URL** `http://localhost:8421/callback`.
-   - Usa `localhost` y no `127.0.0.1`: la propia documentación de Kick avisa de un problema con redirects a `127.0.0.1`.
-3. Activa los scopes **`user:read`**, **`channel:read`** y **`chat:write`**.
-4. Copia el **Client ID** y el **Client Secret**.
-
-### 2. Rellena `.env`
-
-```powershell
-copy .env.example .env
-python -m scripts.gen_key      # copia la salida en TOKEN_ENCRYPTION_KEY
-notepad .env
-```
-
-Obligatorias: `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` más `AI_PROVIDER`, `AI_API_KEY` y `AI_MODEL` (ver [Proveedores de IA](#proveedores-de-ia)). Si falta alguna, la app se niega a arrancar y te dice cuál falta.
-
-> Guarda una copia de `TOKEN_ENCRYPTION_KEY`. Si la pierdes o la cambias, los tokens guardados no se pueden descifrar y tendrás que reconectar las cuentas.
-
-## Ejecutar
-
-```powershell
-.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+copy .env.example .env      # pon aquí tu propia app de Kick (y de Google, si quieres)
 python run.py
 ```
 
-Se abre `http://localhost:8421`. Después:
+Desde el código no hay apps integradas: pon `KICK_CLIENT_ID`/`KICK_CLIENT_SECRET` (y opcionalmente `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`) en `.env`. La IA se elige en el panel o en `.env`; lo del panel tiene prioridad. La clave de cifrado se genera sola en `data/secret.key`: **no la borres** o tendrás que reconectar las cuentas (o entrar con Google para recuperarlas).
 
-1. **Conectar cuenta**: inicia sesión en Kick y autoriza la app. La cuenta queda guardada y el token se renueva solo con el refresh token.
-   - **Para añadir otra cuenta** sin cerrar sesión en Kick: pulsa «Copiar enlace de login» y ábrelo en una **ventana privada**. Si no, Kick reutiliza la sesión que ya tienes abierta en el navegador.
+**Construir el `.exe` en local:** `pip install pyinstaller` y luego `python -m scripts.build_exe`. Si `KICK_CLIENT_ID`/`KICK_CLIENT_SECRET` (y `GOOGLE_*`) están en las variables de entorno, se integran.
+
+## Uso del panel
+
+1. **Conectar con Kick**: la cuenta queda guardada y el token se renueva solo.
+   - **Para añadir otra cuenta** sin cerrar sesión en Kick: «Copiar enlace de login» y ábrelo en una **ventana privada**.
 2. En la tarjeta de la cuenta: canal (slug), juego, idioma, personalidad, intervalos, longitud, límite por hora y presupuesto. Pulsa **Guardar**.
-3. **Activar**. El primer ciclo tarda unos 8 s más la captura. Después la sesión espera un intervalo aleatorio entre el mínimo y el máximo.
-4. Con «Aprobar cada mensaje» activado verás el frame y el comentario propuesto. Puedes **editarlo**, **enviarlo** o **descartarlo**. Si no lo apruebas en 3 minutos caduca, porque ya no sería en tiempo real.
-5. **PÁNICO** (o `Ctrl+Shift+X`) detiene todas las sesiones al instante. No se puede reactivar nada hasta pulsar «Desactivar pánico».
+3. **Activar**. Después la sesión espera un intervalo aleatorio entre el mínimo y el máximo.
+4. Con «Aprobar cada mensaje» verás el frame y el comentario propuesto: puedes **editarlo**, **enviarlo** o **descartarlo** (caduca a los 3 minutos).
+5. **PÁNICO** (o `Ctrl+Shift+X`) detiene todas las sesiones al instante.
+6. **⚙ IA** vuelve a abrir la configuración de la IA.
 
 ## Actualizaciones
 
-Al arrancar, Messages AI consulta la última versión publicada en GitHub con el endpoint [Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release), que no tiene en cuenta borradores ni versiones preliminares. Si hay una más nueva, el panel muestra un aviso con el enlace de descarga.
+Al arrancar, Messages AI consulta la última versión publicada en GitHub con el endpoint [Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). Si hay una más nueva, el panel muestra un aviso con el enlace de descarga.
 
-- Consulta **como mucho una vez al día** y reutiliza el `ETag` con `If-None-Match`, siguiendo las [buenas prácticas de la API](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). Si nada ha cambiado, GitHub responde `304`, que no gasta cuota.
-- **Solo avisa**: no descarga ni instala nada. Si no hay internet, no pasa nada.
-- Para desactivarlo pon `UPDATE_CHECK=false` en `.env`. Si publicas tu propio fork, cambia `UPDATE_REPO=usuario/repo`.
-
-**Publicar una versión nueva** (para mantenedores):
-1. Sube `__version__` en `app/version.py`, por ejemplo `1.2.0`.
-2. Ejecuta `python -m pytest -q` y `python -m scripts.build_exe`.
-3. Haz commit y push, y crea la Release con la etiqueta `v1.2.0` adjuntando `dist/MessagesAI.exe`:
-   `gh release create v1.2.0 dist/MessagesAI.exe --title "Messages AI v1.2.0" --notes "..."`
+- Consulta **como mucho una vez al día** y reutiliza el `ETag` con `If-None-Match` ([buenas prácticas](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)). Si nada cambió, GitHub responde `304`, que no gasta cuota.
+- **Solo avisa**: no descarga ni instala nada. Se desactiva con `UPDATE_CHECK=false` en `.env`.
 
 ## Pruebas
 
@@ -292,7 +301,7 @@ Recomendaciones: **pide permiso al streamer** o usa la herramienta en canales do
 | «No se encontró el ejecutable 'ffmpeg'» | ffmpeg no está en el PATH. Ponle la ruta completa en `FFMPEG_PATH`. |
 | «No se pudo obtener el stream» | El canal está offline, el slug es incorrecto o streamlink está desactualizado (`pip install -U streamlink yt-dlp`). |
 | El login vuelve con error de redirect | `KICK_REDIRECT_URI` no coincide exactamente con la URL configurada en tu app de Kick. |
-| «No se pudo descifrar el token» | Cambiaste `TOKEN_ENCRYPTION_KEY`. Reconecta la cuenta. |
+| «No se pudo descifrar el token» | Cambió o se borró `data/secret.key` (o `TOKEN_ENCRYPTION_KEY`). Reconecta la cuenta o entra con Google para recuperarla. |
 | Sesión pausada con 403 | Ban, timeout o chat restringido (solo seguidores o subs). Revisa la cuenta en Kick. |
 | Whisper lento | Usa `WHISPER_LOCAL_MODEL=base` o `tiny`, `WHISPER_DEVICE=cuda`, o transcripción en la nube (`TRANSCRIBER=groq`). |
 
