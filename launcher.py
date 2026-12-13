@@ -98,6 +98,10 @@ def selftest() -> int:
 
 
 def main() -> int:
+    if "--apply-update" in sys.argv:  # el exe nuevo aplica su propia actualización
+        from app.update_helper import main as apply_update
+
+        return apply_update(sys.argv[sys.argv.index("--apply-update") + 1:])
     if "--selftest" in sys.argv:
         return selftest()
 

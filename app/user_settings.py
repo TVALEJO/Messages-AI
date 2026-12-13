@@ -15,6 +15,8 @@ from .crypto import TokenCipher
 FILE_NAME = "user_settings.json"
 PLAIN_FIELDS = ("ai_provider", "ai_model", "ai_base_url", "transcriber", "transcribe_model", "transcribe_base_url")
 SECRET_FIELDS = ("ai_api_key", "transcribe_api_key")
+# Ajustes de actualización elegidos en «Ajustes» (no son texto: se guardan con su tipo)
+TYPED_FIELDS = {"update_mode": str, "update_beta": bool, "update_interval_hours": (int, float)}
 
 
 def path(data_dir: Path) -> Path:
@@ -30,6 +32,7 @@ def load(data_dir: Path, key: str) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     out: dict[str, Any] = {k: raw[k] for k in PLAIN_FIELDS if k in raw and isinstance(raw[k], str)}
+    out.update({k: raw[k] for k, t in TYPED_FIELDS.items() if k in raw and isinstance(raw[k], t)})
     enc = raw.get("secrets")
     if enc:
         try:
@@ -42,8 +45,14 @@ def load(data_dir: Path, key: str) -> dict[str, Any]:
 
 
 def save(data_dir: Path, key: str, values: dict[str, Any]) -> None:
-    plain: dict[str, Any] = {k: values.get(k) or "" for k in PLAIN_FIELDS if k in values}
-    secret = {k: values[k] for k in SECRET_FIELDS if values.get(k)}
+    """Actualiza solo las claves que vienen en `values` y conserva el resto."""
+    current = load(data_dir, key)
+    for k, v in values.items():
+        if k in PLAIN_FIELDS or k in SECRET_FIELDS or k in TYPED_FIELDS:
+            current[k] = v
+    plain: dict[str, Any] = {k: current.get(k) or "" for k in PLAIN_FIELDS if k in current}
+    plain.update({k: current[k] for k, t in TYPED_FIELDS.items() if k in current and isinstance(current[k], t)})
+    secret = {k: current[k] for k in SECRET_FIELDS if current.get(k)}
     if secret:
         plain["secrets"] = TokenCipher(key).encrypt_json(secret).decode()
     p = path(data_dir)

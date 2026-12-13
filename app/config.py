@@ -99,9 +99,15 @@ class Settings(BaseSettings):
     global_daily_budget_usd: float = Field(default=5.0, ge=0)
     allow_multiple_accounts_same_channel: bool = False
 
-    # --- Aviso de actualizaciones (GitHub Releases, máx. 1 consulta al día; solo avisa) ---
-    update_check: bool = True
-    update_repo: str = "TVALEJO/messages-ai"
+    # --- Actualizaciones desde GitHub Releases (ver app/updates.py) ---
+    update_check: bool = True                   # interruptor general (false = nunca consulta)
+    update_repo: str = "TVALEJO/messages-ai"    # owner/repo
+    update_mode: Literal["auto", "ask", "off"] = "ask"   # Automático / Preguntar / Desactivado
+    update_beta: bool = False                   # canal beta: incluye pre-releases
+    update_interval_hours: float = Field(default=6.0, ge=1, le=168)
+    # Solo si el repo es privado: token en variable de entorno, nunca en el código
+    update_github_token: SecretStr = Field(default=SecretStr(""), validation_alias=AliasChoices(
+        "update_github_token", "UPDATE_GITHUB_TOKEN", "MESSAGESAI_GITHUB_TOKEN"))
 
     # --- Rutas ---
     data_dir: Path = BASE_DIR / "data"
