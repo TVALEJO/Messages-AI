@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     global_daily_budget_usd: float = Field(default=5.0, ge=0)
     allow_multiple_accounts_same_channel: bool = False
 
+    # --- Aviso de actualizaciones (GitHub Releases, máx. 1 consulta al día; solo avisa) ---
+    update_check: bool = True
+    update_repo: str = "TVALEJO/messages-ai"
+
     # --- Rutas ---
     data_dir: Path = BASE_DIR / "data"
     log_level: str = "INFO"

@@ -26,3 +26,4 @@ input,textarea{background:#0f1013;border:1px solid var(--line);color:var(--fg);b
 .pend img{max-width:100%;border-radius:4px;margin-bottom:6px}.pend textarea{width:100%}
 .history{padding-left:16px;max-height:220px;overflow:auto}.history li{margin:3px 0}
 .st-sent{color:var(--accent)}.st-failed{color:var(--red)}.st-rejected,.st-skipped{color:var(--muted)}
+.banner.update{background:#10230c;border-bottom:1px solid var(--accent)}

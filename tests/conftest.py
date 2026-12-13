@@ -15,4 +15,5 @@ def settings(tmp_path):
         transcriber="none",
         data_dir=tmp_path,
         min_interval_floor_seconds=10,
+        update_check=False,  # sin red en las pruebas
     )
