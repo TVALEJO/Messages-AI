@@ -10,7 +10,8 @@ Reglas de fusión:
 - Después: lo que cambias en este PC desde la última sincronización gana (borrar una cuenta,
   su etiqueta/configuración, los ajustes de IA); lo demás se toma de la nube, incluido lo que se
   borró en otro PC.
-- Para la misma cuenta de Kick gana el token que caduca más tarde (el más reciente).
+- Para la misma cuenta de Kick gana lo último que pasó: iniciar sesión, renovar el token o
+  cerrar sesión (campo updated_at del token).
 """
 from __future__ import annotations
 
@@ -33,6 +34,11 @@ from . import google
 log = logging.getLogger(__name__)
 FORMAT = "messages-ai-sync"
 OnApplied = Callable[[bool, list[int]], Awaitable[None]]
+
+
+def _fresh(tok: dict) -> float:
+    """Momento del último cambio del token (los antiguos no traen updated_at: ~1 h antes de caducar)."""
+    return float(tok.get("updated_at") or (tok.get("expires_at", 0) - 3600))
 
 
 class GoogleSync:
@@ -109,7 +115,7 @@ class GoogleSync:
                 token = self.cipher.decrypt_json(blob) if blob else None
             except ValueError:
                 token = None
-            if not token:
+            if token is None:  # no se puede descifrar: no se sube
                 continue
             accounts.append({"kick_user_id": acc.kick_user_id, "username": acc.username, "label": acc.label,
                              "token": token, "config": self.db.get_config(acc.id).model_dump()})
@@ -154,7 +160,7 @@ class GoogleSync:
             if uid in local:
                 try:
                     mine = self.cipher.decrypt_json(self.db.get_token_blob(local[uid].id) or b"")
-                    if mine.get("expires_at", 0) > tok.get("expires_at", 0):
+                    if _fresh(mine) > _fresh(tok):
                         tok = mine
                 except ValueError:
                     pass

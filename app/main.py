@@ -18,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 from .ai import detect as ai_detect
 from .ai.providers import build_provider
+from .browser import open_private
 from .cloud import google
 from .cloud.sync import GoogleSync
 from . import user_settings
@@ -386,19 +387,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         kick_sync()
         return {"ok": True}
 
-    @app.delete("/api/accounts/{account_id}")
-    async def delete_account(account_id: int):
-        await mgr().stop(account_id)
+    async def _revoke(account_id: int) -> None:
         try:
             tok = ctx().tokens.stored_token(account_id)
         except ValueError:
             tok = None
-        if tok:
+        if tok and tok.get("access_token"):
             try:
                 await oauth.revoke(s, ctx().http, tok.get("refresh_token") or tok["access_token"],
                                    "refresh_token" if tok.get("refresh_token") else "access_token")
             except httpx.HTTPError as exc:
                 log.warning("No se pudo revocar el token: %s", exc)
+
+    @app.post("/api/accounts/login-private")
+    async def login_private():
+        """Añadir otra cuenta o volver a entrar: abre el login de Kick en una ventana privada."""
+        if s.missing_kick():
+            raise HTTPException(503, "Esta copia no trae la conexión con Kick integrada")
+        browser = open_private(f"http://localhost:{s.port}/login")
+        return {"opened": bool(browser), "browser": browser or "", "url": f"http://localhost:{s.port}/login"}
+
+    @app.post("/api/accounts/{account_id}/logout")
+    async def logout(account_id: int):
+        if not ctx().db.get_account(account_id):
+            raise HTTPException(404, "Cuenta no encontrada")
+        await mgr().stop(account_id)
+        await _revoke(account_id)
+        ctx().tokens.clear(account_id)
+        log.info("Sesión cerrada en la cuenta %s", account_id)
+        kick_sync()
+        return {"ok": True}
+
+    @app.delete("/api/accounts/{account_id}")
+    async def delete_account(account_id: int):
+        await mgr().stop(account_id)
+        await _revoke(account_id)
         ctx().db.delete_account(account_id)
         mgr().runners.pop(account_id, None)
         kick_sync()
@@ -407,7 +430,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/accounts/{account_id}/start")
     async def start(account_id: int):
         if ctx().provider is None:
-            raise HTTPException(400, "Primero elige tu IA y pon tu API key en «Configuración».")
+            raise HTTPException(400, "Primero pega tu API key en «Inteligencia artificial».")
+        if not ctx().tokens.logged_in(account_id):
+            raise HTTPException(400, "La sesión de esta cuenta está cerrada. Pulsa «Volver a entrar».")
         await guard(mgr().start(account_id))
         return {"ok": True}
 

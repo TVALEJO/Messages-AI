@@ -130,6 +130,18 @@ async def _two_pcs(tmp_path):
             await b.sync()
             assert db_b.get_config(acc_b.id).game == "Valorant"
 
+            # Cerrar sesión en A se propaga; volver a entrar en B también (gana lo más reciente)
+            db_a.set_token_blob(acc, a.cipher.encrypt_json({"updated_at": time.time() + 10}))
+            await a.sync()
+            await b.sync()
+            assert b.cipher.decrypt_json(db_b.get_token_blob(acc_b.id)).get("access_token") is None
+            db_b.set_token_blob(acc_b.id, b.cipher.encrypt_json(
+                {"access_token": "kC", "refresh_token": "rC", "expires_at": time.time() + 3600,
+                 "updated_at": time.time() + 20}))
+            await b.sync()
+            await a.sync()
+            assert a.cipher.decrypt_json(db_a.get_token_blob(acc))["access_token"] == "kC"
+
             # Borrar la cuenta en B la borra también en A
             db_b.delete_account(acc_b.id)
             await b.sync()
