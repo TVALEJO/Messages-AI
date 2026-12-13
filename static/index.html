@@ -3,92 +3,264 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Messages AI · panel local</title>
+<meta name="color-scheme" content="dark light">
+<title>Messages AI</title>
 <link rel="stylesheet" href="/static/style.css?v=__V__">
+<script>(function(){var t=localStorage.getItem("theme")||"system";if(t==="system")t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=t;})();</script>
 </head>
 <body>
-<header>
-  <h1>Messages AI</h1>
-  <div id="globals"></div>
-  <div class="actions">
-    <a class="btn" href="/login" target="_blank" rel="noopener" title="Abre el login de Kick. Para otra cuenta usa una ventana privada.">+ Conectar con Kick</a>
-    <span id="googleBox" class="hidden">
-      <a class="btn ghost" id="googleLogin" href="/google/login" target="_blank" rel="noopener" title="Guarda cuentas, ajustes y API keys en tu Google Drive para usarlos en cualquier PC">Entrar con Google</a>
-      <span id="googleUser" class="muted hidden"></span>
-      <button class="btn ghost hidden" id="googleSync" title="Sincronizar ahora con Google">⟳</button>
-      <button class="btn ghost hidden" id="googleLogout" title="Dejar de sincronizar en este PC">Salir</button>
-    </span>
-    <button class="btn ghost" id="setupBtn" title="Proveedor de IA, API key y transcripción">⚙ IA</button>
-    <button class="btn ghost" id="copyLogin" title="Copia el enlace para pegarlo en una ventana privada">Copiar enlace de login</button>
-    <button class="btn panic" id="panicBtn" title="Detiene todas las sesiones (Ctrl+Shift+X)">PÁNICO</button>
-  </div>
-</header>
-<div id="updateBanner" class="banner update hidden"></div>
-<div id="panicBanner" class="banner hidden">Pánico activo: todas las sesiones están detenidas. <button class="btn ghost" id="clearPanic">Desactivar pánico</button></div>
-<section id="setup" class="card setup hidden">
-  <h2>Configuración</h2>
-  <p id="kickWarn" class="error hidden">Esta copia no trae la conexión con Kick integrada. Descarga MessagesAI.exe desde la página de Releases de GitHub.</p>
-  <p id="googleHint" class="hidden">¿Ya usaste Messages AI en otro PC? <a class="btn" href="/google/login" target="_blank" rel="noopener">Entrar con Google</a> y se recupera todo (cuentas, ajustes y API keys).</p>
-  <ol class="steps">
-    <li id="stepKick"><b>Conecta tu cuenta de Kick.</b> Te lleva a Kick, inicias sesión y vuelves solo.
-      <a class="btn" href="/login" target="_blank" rel="noopener">Conectar con Kick</a> <span class="ok muted"></span></li>
-    <li id="stepAI"><b>Pega tu API key</b>: detecto el proveedor y elijo el modelo solo (se guarda cifrada en este PC).
-      <form id="aiForm" class="cfg">
-        <label class="wide">API key<input name="api_key" type="password" autocomplete="off" placeholder="pega aquí tu key de Claude, OpenAI, Gemini, Groq, OpenRouter…"></label>
-        <p class="detect wide muted"></p>
-        <label>Proveedor<select name="provider"></select></label>
-        <label>Modelo<input name="model" list="modelList" placeholder="se rellena solo"><datalist id="modelList"></datalist></label>
-        <label class="baseurl hidden">URL base<input name="base_url" placeholder="https://…/v1"></label>
-        <label>Audio del stream<select name="transcriber"></select></label>
-        <label class="tkey hidden">API key de transcripción<input name="transcribe_api_key" type="password" autocomplete="off" placeholder="vacío = la misma de arriba"></label>
-        <div class="wide row"><button class="btn" type="submit">Guardar IA</button><span class="saved muted"></span></div>
-      </form>
-    </li>
-  </ol>
-</section>
-<main id="accounts"><p class="muted">Cargando…</p></main>
+<!-- Iconos propios: glifos de línea en cuadrícula de 24 px, trazo 1,8, puntas redondeadas, sin relleno -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M6.5 5h11A2.5 2.5 0 0 1 20 7.5v6.5a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 3.5v-3.5h-1A2.5 2.5 0 0 1 4 14V7.5A2.5 2.5 0 0 1 6.5 5Z"/><path d="M12 8.2l.9 1.9 1.9.9-1.9.9-.9 1.9-.9-1.9-1.9-.9 1.9-.9Z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.2-3.3 3.8-5 7-5s5.8 1.7 7 5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9Z"/><path d="M18.5 16v4M16.5 18h4"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7 9.6a4.5 4.5 0 0 0 .5 8.9Z"/><path d="M10 14.5l2 2 3.5-3.5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 7h8M17 7h2M5 12h3M12 12h7M5 17h10"/><circle cx="15" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.8v12.4a.8.8 0 0 0 1.2.7l9.8-6.2a.8.8 0 0 0 0-1.4L9.2 5.1A.8.8 0 0 0 8 5.8Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M13.5 5H7.5A2.5 2.5 0 0 0 5 7.5v9A2.5 2.5 0 0 0 7.5 19h6"/><path d="M11 12h9M17 8.5l3.5 3.5-3.5 3.5"/></symbol>
+    <symbol id="i-login" viewBox="0 0 24 24"><path d="M10.5 5h6A2.5 2.5 0 0 1 19 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-6"/><path d="M4 12h10M10.5 8.5 14 12l-3.5 3.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5.5h4V7M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/><path d="M10.2 11v5M13.8 11v5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.6 4.6 3.4 17.2A1.6 1.6 0 0 0 4.8 19.6h14.4a1.6 1.6 0 0 0 1.4-2.4L13.4 4.6a1.6 1.6 0 0 0-2.8 0Z"/><path d="M12 9.5v4M12 16.5h0"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 12h1.5M8 8.5v7M11.5 5.5v13M15 9v6M18.5 11v2"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4.5 13.5 6.8 6.4A1.6 1.6 0 0 1 8.3 5.3h7.4a1.6 1.6 0 0 1 1.5 1.1l2.3 7.1v4a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4.5 17.5Z"/><path d="M4.5 13.5h4l1.2 2h4.6l1.2-2h4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19.5h14"/><path d="M7.5 16v-4M12 16V7.5M16.5 16v-6"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7 18 18M6 18l1.3-1.3M16.7 7.3 18 6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4.5v3.8h-3.8"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v10M8 10.5l4 4 4-4"/><path d="M5 16.5v1.5A1.5 1.5 0 0 0 6.5 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-1.5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.5" cy="12" r="3.5"/><path d="M12 12h8M17 12v3M20 12v2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M13.5 5H19v5.5M19 5l-8 8"/><path d="M17 13.5v3.5A2 2 0 0 1 15 19H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3.5"/></symbol>
+    <!-- Logotipo de Kick redibujado en local (K en bloques sobre verde) -->
+    <symbol id="i-kick" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#53FC18" stroke="none"/><path fill="#000" stroke="none" d="M6 5h4v4h2V7h2V5h4v6h-2v2h2v6h-4v-2h-2v-2h-2v4H6Z"/></symbol>
+  </defs>
+</svg>
 
-<template id="cardTpl">
-  <section class="card">
-    <div class="card-head">
-      <div>
-        <span class="dot"></span>
-        <strong class="username"></strong>
-        <input class="label" placeholder="etiqueta (ej. Minecraft)" maxlength="60">
-      </div>
-      <div class="controls">
-        <button class="btn start">Activar</button>
-        <button class="btn ghost pause">Pausar</button>
-        <button class="btn ghost stop">Detener</button>
-        <button class="btn ghost danger remove" title="Desconectar y borrar la cuenta">✕</button>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <span class="tile t40"><svg><use href="#i-logo"/></svg></span>
+      <div class="brand-text">
+        <span class="brand-name">Messages AI</span>
+        <button class="chip version mono" id="verChip" title="Novedades y actualizaciones">v__V__</button>
       </div>
     </div>
-    <div class="status"><span class="detail"></span> <span class="next muted"></span></div>
-    <div class="error hidden"></div>
-    <div class="grid">
-      <form class="cfg">
-        <label>Canal (slug)<input name="channel_slug" placeholder="ej. nombre_del_canal" required></label>
-        <label>Juego<input name="game" placeholder="Minecraft"></label>
-        <label>Idioma<input name="language"></label>
-        <label class="wide">Personalidad / estilo<textarea name="personality" rows="2"></textarea></label>
-        <label>Intervalo mín. (s)<input name="min_interval_s" type="number" min="10"></label>
-        <label>Intervalo máx. (s)<input name="max_interval_s" type="number" min="10"></label>
-        <label>Máx. caracteres<input name="max_chars" type="number" min="10" max="500"></label>
-        <label>Máx. mensajes/hora<input name="max_per_hour" type="number" min="1"></label>
-        <label>Presupuesto diario (USD)<input name="daily_budget_usd" type="number" step="0.1" min="0"></label>
-        <label class="check"><input name="require_approval" type="checkbox"> Aprobar cada mensaje</label>
-        <label class="check"><input name="skip_if_not_live" type="checkbox"> Solo si está en directo</label>
-        <div class="wide row"><button class="btn" type="submit">Guardar</button><span class="saved muted"></span></div>
-      </form>
-      <div class="side">
-        <div class="stats"></div>
-        <div class="pending"></div>
-        <details><summary>Última transcripción</summary><p class="transcript muted"></p></details>
-        <details class="hist"><summary>Historial</summary><ul class="history"></ul></details>
+
+    <nav class="nav">
+      <div class="nav-label">Cuentas de Kick</div>
+      <div id="accList" class="acc-list"></div>
+      <button class="nav-item" id="addAccount" title="Inicia sesión con otra cuenta de Kick">
+        <span class="tile t26 off"><svg><use href="#i-plus"/></svg></span><span class="nav-text">Añadir cuenta</span>
+      </button>
+
+      <div class="nav-label">Configuración</div>
+      <button class="nav-item" data-view="ai"><span class="tile t26"><svg><use href="#i-spark"/></svg></span><span class="nav-text">Inteligencia artificial</span><span class="nav-dot warn hidden" id="aiDot"></span></button>
+      <button class="nav-item hidden" data-view="sync" id="navSync"><span class="tile t26"><svg><use href="#i-cloud"/></svg></span><span class="nav-text">Sincronización</span></button>
+      <button class="nav-item" data-view="settings"><span class="tile t26"><svg><use href="#i-sliders"/></svg></span><span class="nav-text">Ajustes</span><span class="nav-dot accent hidden" id="updDot"></span></button>
+    </nav>
+
+    <div class="side-foot">
+      <span class="spend mono" id="spend"></span>
+      <button class="btn icon ghost" id="themeBtn" title="Cambiar tema" aria-label="Cambiar tema"><svg class="ic"><use href="#i-moon"/></svg></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <h1 id="viewTitle">Inicio</h1>
+      <div class="top-right">
+        <span class="chip mono" id="aiChip"></span>
+        <button class="btn danger" id="panicBtn" title="Detiene todas las sesiones al instante (Ctrl+Shift+X)"><svg class="ic"><use href="#i-alert"/></svg>Pánico</button>
+      </div>
+    </header>
+
+    <div class="banners">
+      <div id="offlineBanner" class="banner info hidden"><svg class="ic"><use href="#i-refresh"/></svg><span>Messages AI se está reiniciando. Esta página se actualizará sola.</span></div>
+      <div id="panicBanner" class="banner danger hidden"><svg class="ic"><use href="#i-alert"/></svg><span>Pánico activo: todas las sesiones están detenidas.</span><button class="btn small" id="clearPanic">Desactivar pánico</button></div>
+      <div id="resultBanner" class="banner hidden"></div>
+      <div id="updateBanner" class="banner accent hidden"></div>
+    </div>
+
+    <!-- Inicio -->
+    <section class="view" id="view-welcome">
+      <div class="card hero">
+        <span class="tile t52"><svg><use href="#i-logo"/></svg></span>
+        <div>
+          <h2>Bienvenido a Messages AI</h2>
+          <p class="muted">Comentarios con IA en el chat de Kick, según lo que pasa en el directo. Tres pasos y listo.</p>
+        </div>
+      </div>
+      <p id="kickWarn" class="banner danger hidden"><svg class="ic"><use href="#i-alert"/></svg><span>Esta copia no trae la conexión con Kick integrada. Descarga MessagesAI.exe desde la página de Releases de GitHub.</span></p>
+      <ol class="steps">
+        <li class="card step" id="stepKick">
+          <span class="tile t40"><svg><use href="#i-user"/></svg></span>
+          <div class="step-body"><h3>Conecta tu cuenta de Kick</h3><p class="muted">Te lleva a Kick, inicias sesión y vuelves solo.</p></div>
+          <a class="btn kick" href="/login" target="_blank" rel="noopener"><svg class="ic logo"><use href="#i-kick"/></svg>Conectar con Kick</a>
+        </li>
+        <li class="card step" id="stepAI">
+          <span class="tile t40"><svg><use href="#i-spark"/></svg></span>
+          <div class="step-body"><h3>Pega tu API key</h3><p class="muted">Detecto el proveedor y elijo el modelo por ti.</p></div>
+          <button class="btn primary" data-go="ai">Elegir IA</button>
+        </li>
+        <li class="card step hidden" id="stepSync">
+          <span class="tile t40"><svg><use href="#i-cloud"/></svg></span>
+          <div class="step-body"><h3>¿Vienes de otro PC?</h3><p class="muted">Entra con Google y recupera cuentas, ajustes y API keys.</p></div>
+          <a class="btn" href="/google/login" target="_blank" rel="noopener">Entrar con Google</a>
+        </li>
+      </ol>
+    </section>
+
+    <!-- Una vista por cuenta (las crea app.js) -->
+    <div id="accountViews"></div>
+
+    <!-- Inteligencia artificial -->
+    <section class="view hidden" id="view-ai">
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-spark"/></svg></span><div><h2>Inteligencia artificial</h2><p class="muted" id="aiCurrent"></p></div></div>
+        <form id="aiForm" class="form">
+          <label class="wide">API key
+            <span class="input-row"><input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu key de Claude, OpenAI, Gemini, Groq, OpenRouter...">
+            <button type="button" class="btn" id="detectBtn"><svg class="ic"><use href="#i-key"/></svg>Detectar</button></span>
+          </label>
+          <p class="detect wide" aria-live="polite"></p>
+          <label>Proveedor<select name="provider"></select></label>
+          <label>Modelo<input name="model" list="modelList" autocomplete="off" placeholder="Se rellena solo"><datalist id="modelList"></datalist></label>
+          <label class="baseurl hidden wide">URL base<input name="base_url" placeholder="https://.../v1"></label>
+          <label>Audio del directo<select name="transcriber"></select></label>
+          <label class="tkey hidden">API key de transcripción<input name="transcribe_api_key" type="password" autocomplete="off" placeholder="Vacío: la misma de arriba"></label>
+          <div class="wide row"><button class="btn primary" type="submit"><svg class="ic"><use href="#i-check"/></svg>Guardar</button><span class="saved muted"></span></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Sincronización -->
+    <section class="view hidden" id="view-sync">
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-cloud"/></svg></span><div><h2>Sincronización con Google</h2><p class="muted">Cuentas, ajustes y API keys en cualquier PC con tu cuenta de Google.</p></div></div>
+        <div id="syncBody"></div>
+      </div>
+    </section>
+
+    <!-- Ajustes -->
+    <section class="view hidden" id="view-settings">
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-download"/></svg></span><div><h2>Actualizaciones</h2><p class="muted" id="updSummary"></p></div></div>
+        <div class="form">
+          <div class="wide">
+            <span class="field-label">Modo</span>
+            <div class="segmented" id="updMode">
+              <button type="button" data-mode="auto">Automático</button>
+              <button type="button" data-mode="ask">Preguntar</button>
+              <button type="button" data-mode="off">Desactivado</button>
+            </div>
+            <p class="muted small" id="updModeHelp"></p>
+          </div>
+          <label>Comprobar cada
+            <select id="updInterval"><option value="1">1 hora</option><option value="3">3 horas</option><option value="6">6 horas</option><option value="12">12 horas</option><option value="24">24 horas</option></select>
+          </label>
+          <label class="switch"><input type="checkbox" id="updBeta"><span class="track"></span>Canal beta (versiones de prueba)</label>
+          <div class="wide row wrap">
+            <button class="btn" id="updCheck"><svg class="ic"><use href="#i-refresh"/></svg>Buscar actualizaciones</button>
+            <button class="btn primary hidden" id="updApply"><svg class="ic"><use href="#i-download"/></svg>Actualizar ahora</button>
+            <a class="btn ghost hidden" id="updLink" target="_blank" rel="noopener"><svg class="ic"><use href="#i-link"/></svg>Ver en GitHub</a>
+          </div>
+          <div class="wide progress hidden" id="updProgress"><span></span></div>
+          <p class="wide" id="updStatus" aria-live="polite"></p>
+          <div class="wide notes hidden" id="updNotes"><span class="field-label">Novedades</span><pre class="mono"></pre></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-sun"/></svg></span><div><h2>Apariencia</h2><p class="muted">Tema oscuro, claro o el del sistema.</p></div></div>
+        <div class="segmented" id="themeSeg">
+          <button type="button" data-theme="dark">Oscuro</button>
+          <button type="button" data-theme="light">Claro</button>
+          <button type="button" data-theme="system">Sistema</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<template id="accNavTpl">
+  <button class="nav-item acc">
+    <span class="avatar"></span>
+    <span class="acc-text"><span class="acc-name"></span><span class="acc-sub"></span></span>
+    <span class="state-dot"></span>
+  </button>
+</template>
+
+<template id="accViewTpl">
+  <section class="view acc-view hidden">
+    <div class="card acc-head">
+      <span class="avatar big"></span>
+      <div class="who">
+        <div class="who-line"><h2 class="username"></h2><span class="chip state"></span><span class="chip live hidden"></span></div>
+        <input class="label-input" placeholder="Etiqueta, por ejemplo: Minecraft" maxlength="60" aria-label="Etiqueta de la cuenta">
+      </div>
+      <div class="controls">
+        <button class="btn primary start"><svg class="ic"><use href="#i-play"/></svg>Activar</button>
+        <button class="btn pause"><svg class="ic"><use href="#i-pause"/></svg><span>Pausar</span></button>
+        <button class="btn stop"><svg class="ic"><use href="#i-stop"/></svg>Detener</button>
+      </div>
+    </div>
+    <div class="banner warn loggedout hidden"><svg class="ic"><use href="#i-logout"/></svg><span>La sesión de esta cuenta está cerrada. Su configuración se conserva.</span><button class="btn small primary relogin">Volver a entrar</button></div>
+    <div class="banner danger error hidden"><svg class="ic"><use href="#i-alert"/></svg><span class="error-text"></span></div>
+    <div class="grid2">
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-sliders"/></svg></span><div><h2>Configuración</h2><p class="muted">Canal, estilo y límites de esta cuenta.</p></div></div>
+        <form class="form cfg">
+          <label>Canal<input name="channel_slug" placeholder="nombre del canal en Kick" required></label>
+          <label>Juego<input name="game" placeholder="Minecraft"></label>
+          <label>Idioma<input name="language"></label>
+          <label>Máx. caracteres<input name="max_chars" type="number" min="10" max="500"></label>
+          <label class="wide">Personalidad y estilo<textarea name="personality" rows="3"></textarea></label>
+          <label>Intervalo mínimo (s)<input name="min_interval_s" type="number" min="10"></label>
+          <label>Intervalo máximo (s)<input name="max_interval_s" type="number" min="10"></label>
+          <label>Máx. mensajes por hora<input name="max_per_hour" type="number" min="1"></label>
+          <label>Presupuesto diario (USD)<input name="daily_budget_usd" type="number" step="0.1" min="0"></label>
+          <label class="switch"><input name="require_approval" type="checkbox"><span class="track"></span>Aprobar cada mensaje</label>
+          <label class="switch"><input name="skip_if_not_live" type="checkbox"><span class="track"></span>Solo si está en directo</label>
+          <div class="wide row"><button class="btn primary" type="submit"><svg class="ic"><use href="#i-check"/></svg>Guardar</button><span class="saved muted"></span></div>
+        </form>
+      </div>
+      <div class="col">
+        <div class="card">
+          <div class="sec-title"><span class="tile t40"><svg><use href="#i-chart"/></svg></span><div><h2>Actividad</h2><p class="muted next"></p></div></div>
+          <div class="stats"></div>
+        </div>
+        <div class="card pending-card hidden">
+          <div class="sec-title"><span class="tile t40"><svg><use href="#i-inbox"/></svg></span><div><h2>Por aprobar</h2><p class="muted">Edita, envía o descarta. Caducan a los 3 minutos.</p></div></div>
+          <div class="pending"></div>
+        </div>
+        <div class="card">
+          <div class="sec-title"><span class="tile t40"><svg><use href="#i-wave"/></svg></span><div><h2>Última transcripción</h2></div></div>
+          <p class="transcript muted"></p>
+        </div>
+        <div class="card">
+          <div class="sec-title"><span class="tile t40"><svg><use href="#i-clock"/></svg></span><div><h2>Historial</h2></div><button class="btn small ghost load-hist"><svg class="ic"><use href="#i-refresh"/></svg>Actualizar</button></div>
+          <ul class="history"></ul>
+        </div>
+        <div class="card">
+          <div class="sec-title"><span class="tile t40"><svg><use href="#i-user"/></svg></span><div><h2>Cuenta</h2><p class="muted">Una sola app de Kick sirve para todas tus cuentas.</p></div></div>
+          <div class="row wrap">
+            <button class="btn relogin"><svg class="ic"><use href="#i-login"/></svg>Volver a entrar</button>
+            <button class="btn logout"><svg class="ic"><use href="#i-logout"/></svg>Cerrar sesión</button>
+            <button class="btn ghost danger-text remove"><svg class="ic"><use href="#i-trash"/></svg>Eliminar cuenta</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 </template>
+
 <script src="/static/app.js?v=__V__"></script>
 </body>
 </html>
