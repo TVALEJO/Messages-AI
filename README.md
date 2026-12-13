@@ -97,7 +97,8 @@ No necesitas Python ni editar archivos.
 4. En el panel:
    - **¿Ya lo usaste en otro PC?** Pulsa **Entrar con Google** y se recupera todo: cuentas de Kick, ajustes y API keys.
    - **Conectar con Kick**: te lleva a Kick, inicias sesión y vuelves. No hay que crear ninguna app ni copiar claves.
-   - **Elige tu IA** (Claude, OpenAI, Gemini, Groq, Ollama…), pega tu API key y pulsa *Guardar IA*. Se guarda cifrada.
+   - **Pega tu API key** (Claude, OpenAI, Gemini, Groq, OpenRouter, xAI, DeepSeek, Mistral, Together…). Se detecta sola de qué proveedor es, se comprueba que funciona, se elige un modelo de su lista real y se guarda cifrada. Puedes cambiar el modelo en la lista desplegable. Para Ollama o LM Studio elige el proveedor y se listan los modelos que tengas instalados.
+     - La key solo se prueba contra los proveedores que encajan con su formato (`sk-ant-` → Anthropic, `gsk_` → Groq, `sk-or-` → OpenRouter, `AIza` → Gemini, `xai-` → xAI…). Una `sk-` genérica se prueba en OpenAI y luego en DeepSeek.
 5. Configura el canal en la tarjeta de la cuenta y pulsa **Activar**.
 
 **La ventana negra es el programa**: muestra los logs y, si la cierras, se detiene.

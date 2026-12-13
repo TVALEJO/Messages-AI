@@ -142,17 +142,54 @@ function renderSetup(st, accounts) {
 }
 
 $("#setupBtn").onclick = async () => { setupForced = !setupForced; if (setupForced) await loadSetup(); refresh(); };
-$("#aiForm").onchange = (ev) => { if (["provider", "transcriber"].includes(ev.target.name)) syncAiForm(); };
-$("#aiForm").onsubmit = async (ev) => {
-  ev.preventDefault();
+// Detección automática: al pegar la key se averigua el proveedor, se valida y se elige el modelo
+let detectTimer = null, detectSeq = 0;
+
+async function detectAI(body, autosave) {
+  const f = $("#aiForm"), out = $(".detect", f), seq = ++detectSeq;
+  out.className = "detect wide muted"; out.textContent = "Comprobando la key…";
+  try {
+    const r = await api("POST", "/api/setup/detect", body);
+    if (seq !== detectSeq) return;
+    f.provider.value = r.provider; syncAiForm();
+    $("#modelList").replaceChildren(...r.models.map(m => { const o = document.createElement("option"); o.value = m; return o; }));
+    f.model.value = r.model;
+    out.className = "detect wide ok-text";
+    out.textContent = `✓ ${r.label} · ${r.models.length} modelos disponibles · elegido: ${r.model} (puedes cambiarlo)`;
+    if (autosave) await saveAI(f, true);
+  } catch (e) {
+    if (seq !== detectSeq) return;
+    out.className = "detect wide err-text"; out.textContent = "✗ " + e.message;
+  }
+}
+
+$("#aiForm").api_key.addEventListener("input", (ev) => {
+  clearTimeout(detectTimer);
+  const key = ev.target.value.trim();
+  if (key.length >= 20) detectTimer = setTimeout(() => detectAI({ api_key: key }, true), 500);
+});
+
+$("#aiForm").onchange = (ev) => {
+  if (!["provider", "transcriber"].includes(ev.target.name)) return;
+  syncAiForm();
+  if (ev.target.name !== "provider") return;
+  const f = ev.target.form, p = setupInfo.providers.find(x => x.name === f.provider.value) || {};
+  const key = f.api_key.value.trim();
+  if (p.local || key || (setupInfo.ai.has_key && setupInfo.ai.provider === f.provider.value))
+    detectAI({ api_key: key, provider: f.provider.value, base_url: f.base_url.value }, false);
+};
+
+async function saveAI(form, auto) {
   const saved = $("#aiForm .saved");
   try {
-    const r = await api("PUT", "/api/setup/ai", readForm(ev.target));
-    saved.textContent = `Guardado ✓ ${r.provider} · ${r.model}`;
-    ev.target.api_key.value = ""; ev.target.transcribe_api_key.value = "";
+    const r = await api("PUT", "/api/setup/ai", readForm(form));
+    saved.textContent = `${auto ? "Guardado automáticamente" : "Guardado"} ✓ ${r.provider} · ${r.model}`;
+    form.api_key.value = ""; form.transcribe_api_key.value = "";
     setupForced = false; await loadSetup(); refresh();
   } catch (e) { saved.textContent = "Error: " + e.message; }
-};
+}
+
+$("#aiForm").onsubmit = (ev) => { ev.preventDefault(); saveAI(ev.target, false); };
 
 function renderGoogle(g) {
   $("#googleBox").classList.toggle("hidden", !g.available);
