@@ -35,3 +35,6 @@ input,textarea,select{background:#0f1013;border:1px solid var(--line);color:var(
 .setup .steps li.done > b::after { content: " ✓"; color: #53fc18; }
 .setup select { width: 100%; }
 .hidden { display: none !important; }
+.ok-text { color: #53fc18; }
+.err-text { color: #ff5c5c; }
+.setup .detect { margin: 0; min-height: 1.2em; }

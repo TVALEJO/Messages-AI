@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
+from .ai import detect as ai_detect
 from .ai.providers import build_provider
 from .cloud import google
 from .cloud.sync import GoogleSync
@@ -43,6 +44,12 @@ class ApproveBody(BaseModel):
 
 class LabelBody(BaseModel):
     label: str
+
+
+class DetectBody(BaseModel):
+    api_key: str = ""
+    provider: str = ""          # vacío = adivinarlo por la key
+    base_url: str = ""
 
 
 class AISetupBody(BaseModel):
@@ -294,6 +301,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                {"name": "none", "label": "Sin audio (solo imagen)"}] + [
             {"name": p.name, "label": p.label} for p in PRESETS.values() if p.transcription]
         return out
+
+    @app.post("/api/setup/detect")
+    async def setup_detect(body: DetectBody):
+        """Al pegar la key: adivina el proveedor, comprueba la key y propone un modelo."""
+        key = body.api_key.strip()
+        provider = body.provider.strip() or None
+        if not key and provider:  # sin key nueva: la guardada (o la fija de Ollama/LM Studio)
+            cur: Settings = ctx().settings
+            if cur.ai_provider == provider:
+                key = cur.resolved_ai_key()
+        if not key and not provider:
+            raise HTTPException(400, "Pega una API key")
+        try:
+            found = await ai_detect.detect(ctx().http, key, provider, body.base_url.strip())
+        except ai_detect.KeyRejected as exc:
+            log.info("Key no reconocida (%s)", exc)
+            msg = ("No pude conectar con ese proveedor" if provider and PRESETS.get(provider, None)
+                   and PRESETS[provider].local else "No reconozco esta API key o no es válida")
+            raise HTTPException(400, msg)
+        return found.public()
 
     @app.put("/api/setup/ai")
     async def put_setup_ai(body: AISetupBody):

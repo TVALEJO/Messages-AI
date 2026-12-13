@@ -32,11 +32,12 @@
   <ol class="steps">
     <li id="stepKick"><b>Conecta tu cuenta de Kick.</b> Te lleva a Kick, inicias sesión y vuelves solo.
       <a class="btn" href="/login" target="_blank" rel="noopener">Conectar con Kick</a> <span class="ok muted"></span></li>
-    <li id="stepAI"><b>Elige tu IA y pega tu API key</b> (se guarda cifrada en este PC).
+    <li id="stepAI"><b>Pega tu API key</b>: detecto el proveedor y elijo el modelo solo (se guarda cifrada en este PC).
       <form id="aiForm" class="cfg">
+        <label class="wide">API key<input name="api_key" type="password" autocomplete="off" placeholder="pega aquí tu key de Claude, OpenAI, Gemini, Groq, OpenRouter…"></label>
+        <p class="detect wide muted"></p>
         <label>Proveedor<select name="provider"></select></label>
-        <label>API key<input name="api_key" type="password" autocomplete="off" placeholder="pega tu key"></label>
-        <label>Modelo<input name="model" placeholder="nombre del modelo"></label>
+        <label>Modelo<input name="model" list="modelList" placeholder="se rellena solo"><datalist id="modelList"></datalist></label>
         <label class="baseurl hidden">URL base<input name="base_url" placeholder="https://…/v1"></label>
         <label>Audio del stream<select name="transcriber"></select></label>
         <label class="tkey hidden">API key de transcripción<input name="transcribe_api_key" type="password" autocomplete="off" placeholder="vacío = la misma de arriba"></label>
