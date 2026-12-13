@@ -1,6 +1,7 @@
 """Configuración global leída de .env (nada de secretos hardcodeados)."""
 from __future__ import annotations
 
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -10,7 +11,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .ai.presets import PRESETS, Preset
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+FROZEN = bool(getattr(sys, "frozen", False))  # True dentro del .exe (PyInstaller)
+# Carpeta de trabajo: junto al .exe (ahí van .env y data/) o la raíz del proyecto.
+BASE_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+# Recursos empaquetados (static/, .env.example): dentro del .exe o la raíz del proyecto.
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
 
 AIProvider = Literal[
     "anthropic", "openai", "gemini", "groq", "openrouter", "mistral", "deepseek",

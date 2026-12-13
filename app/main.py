@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
 import webbrowser
 from contextlib import asynccontextmanager
@@ -15,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from .ai.providers import build_provider
-from .config import BASE_DIR, Settings, get_settings
+from .config import RESOURCE_DIR, Settings, get_settings
 from .crypto import TokenCipher
 from .db import Database
 from .kick import oauth
@@ -26,7 +27,7 @@ from .models import SessionConfig
 from .pipeline.manager import AppContext, SessionManager
 
 log = logging.getLogger("kickcomment")
-STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR = RESOURCE_DIR / "static"
 
 
 class ApproveBody(BaseModel):
@@ -244,10 +245,11 @@ def run() -> None:
     setup_logging(s.log_level, s.data_dir)
     if s.host not in ("127.0.0.1", "localhost"):
         raise SystemExit("Por seguridad, HOST debe ser 127.0.0.1 o localhost")
-    try:
-        webbrowser.open(f"http://localhost:{s.port}/")
-    except Exception:  # noqa: BLE001
-        pass
+    if os.environ.get("MESSAGESAI_NO_BROWSER") != "1":  # p. ej. al arrancar con Windows
+        try:
+            webbrowser.open(f"http://localhost:{s.port}/")
+        except Exception:  # noqa: BLE001
+            pass
     uvicorn.run(create_app(s), host=s.host, port=s.port, log_level="warning")
 
 

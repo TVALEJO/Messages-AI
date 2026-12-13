@@ -71,6 +71,19 @@ class StreamCapturer:
             return self._url
         page = f"https://kick.com/{self._slug}"
         errors: list[str] = []
+        # 1) y 2): librerías dentro del propio proceso (funciona también en el .exe, sin Python aparte)
+        for name, fn in (("streamlink", self._streamlink_lib), ("yt-dlp", self._ytdlp_lib)):
+            try:
+                url = await asyncio.wait_for(asyncio.to_thread(fn, page), timeout=60)
+                if url and url.startswith("http"):
+                    self._url, self._url_at = url, time.time()
+                    return url
+                errors.append(f"{name}: sin URL")
+            except ImportError:
+                errors.append(f"{name}: no instalado")
+            except Exception as exc:  # noqa: BLE001 - cada extractor falla a su manera
+                errors.append(f"{name}: {str(exc)[:200]}")
+        # 3) y 4): ejecutables externos, por si los tienes instalados aparte y más actualizados
         try:
             code, out, err = await _run(
                 [self._s.streamlink_path, "--stream-url", page, self._s.stream_quality], timeout=45
@@ -95,6 +108,29 @@ class StreamCapturer:
         except CaptureError as exc:
             errors.append(str(exc))
         raise CaptureError("No se pudo obtener el stream (¿está en directo?): " + " | ".join(errors))
+
+    def _streamlink_lib(self, page: str) -> str | None:
+        from streamlink import Streamlink
+
+        streams = Streamlink().streams(page)
+        if not streams:
+            return None
+        for q in [q.strip() for q in self._s.stream_quality.split(",") if q.strip()]:
+            if q in streams:
+                return streams[q].to_url()
+        return streams.get("worst", next(iter(streams.values()))).to_url()
+
+    @staticmethod
+    def _ytdlp_lib(page: str) -> str | None:
+        import yt_dlp
+
+        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "format": "worst[height>=360]/worst"}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(page, download=False) or {}
+        if info.get("url"):
+            return info["url"]
+        formats = info.get("requested_formats") or info.get("formats") or []
+        return formats[0].get("url") if formats else None
 
     async def capture(self, want_audio: bool = True) -> Capture:
         """Graba los próximos N segundos: audio mono 16 kHz + el último frame."""
