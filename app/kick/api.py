@@ -52,6 +52,8 @@ class TokenManager:
                 tok = self._cipher.decrypt_json(blob)
             except ValueError as exc:
                 raise oauth.KickAuthError(str(exc)) from exc
+            if not tok.get("access_token"):
+                raise oauth.KickAuthError("Sesión cerrada: pulsa «Volver a entrar» para reconectar esta cuenta")
             if force_refresh or tok["expires_at"] - time.time() < REFRESH_MARGIN_S:
                 log.info("Refrescando token de la cuenta %s", account_id)
                 tok = await oauth.refresh_token(self._s, self._http, tok.get("refresh_token", ""))
@@ -61,6 +63,17 @@ class TokenManager:
     def stored_token(self, account_id: int) -> dict | None:
         blob = self._db.get_token_blob(account_id)
         return self._cipher.decrypt_json(blob) if blob else None
+
+    def logged_in(self, account_id: int) -> bool:
+        try:
+            tok = self.stored_token(account_id)
+        except ValueError:
+            return False
+        return bool(tok and tok.get("access_token"))
+
+    def clear(self, account_id: int) -> None:
+        """Cierra la sesión: borra el token pero conserva la cuenta y su configuración."""
+        self._db.set_token_blob(account_id, self._cipher.encrypt_json({"updated_at": time.time()}))
 
 
 class KickClient:

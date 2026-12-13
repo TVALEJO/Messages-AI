@@ -65,3 +65,43 @@ def test_panel_assets_are_versioned_and_not_cached(tmp_path):
         assert f"app.js?v={__version__}" in r.text and "__V__" not in r.text
         assert r.headers["cache-control"] == "no-cache"
         assert c.get(f"/static/app.js?v={__version__}").headers["cache-control"] == "no-cache"
+
+
+def test_logout_keeps_account_and_login_private(tmp_path, monkeypatch):
+    import time as _t
+
+    from app import main as main_mod
+
+    opened = []
+    monkeypatch.setattr(main_mod, "open_private", lambda url: opened.append(url) or "Edge")
+    s = Settings(_env_file=None, kick_client_id="c", kick_client_secret="s", data_dir=tmp_path,
+                 anthropic_api_key="k", transcriber="none", update_check=False)
+    app = create_app(s)
+    with respx_mock() as router, TestClient(app, base_url=f"http://localhost:{s.port}") as c:
+        router.post("https://id.kick.com/oauth/revoke").mock(return_value=__import__("httpx").Response(200))
+        ctx = app.router.lifespan_context  # noqa: F841 - el contexto ya está arrancado
+        st = c.get("/api/status").json()
+        assert st["accounts"] == []
+        r = c.post("/api/accounts/login-private", headers=H)
+        assert r.json() == {"opened": True, "browser": "Edge", "url": "http://localhost:8421/login"}
+        assert opened == ["http://localhost:8421/login"]
+        # simula una cuenta conectada
+        from app.crypto import TokenCipher
+        cipher = TokenCipher(s.token_encryption_key.get_secret_value())
+        from app.db import Database
+        db = Database(s.db_path)
+        acc = db.upsert_account(7, "streamer", cipher.encrypt_json(
+            {"access_token": "a", "refresh_token": "r", "expires_at": _t.time() + 3600}))
+        db.close()
+        assert c.get("/api/status").json()["accounts"][0]["logged_in"] is True
+        assert c.post(f"/api/accounts/{acc}/logout", headers=H).status_code == 200
+        a = c.get("/api/status").json()["accounts"][0]
+        assert a["logged_in"] is False and a["account"]["username"] == "streamer"
+        r = c.post(f"/api/accounts/{acc}/start", headers=H)
+        assert r.status_code == 400 and "Volver a entrar" in r.json()["detail"]
+
+
+def respx_mock():
+    import respx
+
+    return respx.mock(assert_all_called=False)

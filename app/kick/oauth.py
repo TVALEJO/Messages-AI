@@ -77,6 +77,7 @@ def _normalize_token(data: dict) -> dict:
         "scope": data.get("scope", ""),
         "token_type": data.get("token_type", "Bearer"),
         "expires_at": time.time() + expires_in,
+        "updated_at": time.time(),  # para saber qué token es más reciente al sincronizar PCs
     }
 
 

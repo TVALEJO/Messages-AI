@@ -114,6 +114,7 @@ class SessionManager:
             st = r.status if r else None
             accounts.append({
                 "account": acc.model_dump(),
+                "logged_in": self.ctx.tokens.logged_in(acc.id),
                 "config": cfg.model_dump(),
                 "running": bool(r and r.running),
                 "state": st.state if st else "stopped",
