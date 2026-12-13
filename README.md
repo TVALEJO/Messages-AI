@@ -71,14 +71,39 @@ kickcomment/
 │   │   └── manager.py       # sesiones paralelas, pánico, snapshot para la UI
 │   └── main.py              # FastAPI: OAuth, API REST, seguridad localhost
 ├── static/                  # index.html, app.js, style.css
-├── tests/                   # 44 pruebas (pytest + respx, sin red)
-├── scripts/gen_key.py       # genera TOKEN_ENCRYPTION_KEY
+├── tests/                   # 46 pruebas (pytest + respx, sin red)
+├── scripts/
+│   ├── gen_key.py           # genera TOKEN_ENCRYPTION_KEY
+│   └── build_exe.py         # construye dist/MessagesAI.exe (PyInstaller)
+├── launcher.py              # punto de entrada del .exe (primer arranque, avisos, autodiagnóstico)
 ├── .env.example
 ├── requirements.txt / requirements-dev.txt
 └── run.py
 ```
 
-## Instalación (Windows)
+## Opción rápida: ejecutable para Windows (.exe)
+
+No necesitas instalar Python.
+
+1. Descarga **`MessagesAI.exe`** desde [Releases](https://github.com/TVALEJO/messages-ai/releases/latest) y ponlo en una carpeta propia, por ejemplo `Documentos\MessagesAI`. Ahí se guardarán `.env` y `data/`.
+2. Instala **ffmpeg**: `winget install Gyan.FFmpeg`. También puedes copiar `ffmpeg.exe` en la misma carpeta que `MessagesAI.exe`.
+3. **Doble clic en `MessagesAI.exe`.** La primera vez crea `.env` con la clave de cifrado ya generada y lo abre en el Bloc de notas. Rellena tus datos de Kick y de IA (ver [Configuración](#configuración)), guarda y vuelve a abrirlo.
+4. A partir de ahí, cada doble clic abre el panel en el navegador. **La ventana negra es el programa**: muestra los logs y, si la cierras, se detiene. Si ya estaba abierto, solo abre el panel.
+
+Notas:
+- Windows SmartScreen puede avisar porque el ejecutable no está firmado: «Más información» → «Ejecutar de todas formas». Algunos antivirus marcan por error los ejecutables hechos con PyInstaller. Si no te fías, ejecuta desde el código o constrúyelo tú mismo (abajo).
+- El primer arranque de cada sesión tarda unos segundos porque el `.exe` se descomprime.
+- `MessagesAI.exe --selftest` comprueba que todo está incluido: streamlink con el plugin de Kick, yt-dlp, Whisper, los SDKs de IA y el panel.
+- Con la variable `MESSAGESAI_NO_BROWSER=1` arranca sin abrir el navegador, útil para iniciarlo con Windows.
+
+**Construirlo tú mismo:**
+
+```powershell
+pip install -r requirements.txt pyinstaller
+python -m scripts.build_exe      # genera dist\MessagesAI.exe
+```
+
+## Instalación desde el código (Windows)
 
 1. **Python 3.11 o superior**: instálalo desde python.org (marca «Add to PATH») o con `winget install Python.Python.3.12`.
 2. **ffmpeg**: `winget install Gyan.FFmpeg` (después abre una terminal nueva y comprueba con `ffmpeg -version`).
