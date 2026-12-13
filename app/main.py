@@ -17,7 +17,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from .ai.providers import build_provider
-from .config import RESOURCE_DIR, Settings, get_settings
+from .cloud import google
+from .cloud.sync import GoogleSync
+from . import user_settings
+from .ai.presets import PRESETS
+from .config import RESOURCE_DIR, Settings, get_settings, load_settings
 from .crypto import TokenCipher
 from .db import Database
 from .kick import oauth
@@ -41,6 +45,22 @@ class LabelBody(BaseModel):
     label: str
 
 
+class AISetupBody(BaseModel):
+    provider: str
+    api_key: str = ""            # vacío = conservar la guardada
+    model: str = ""
+    base_url: str = ""
+    transcriber: str = "local"
+    transcribe_api_key: str = ""
+
+
+def _build_ai(s: Settings):
+    """Proveedor + transcriptor, o (None, None) si falta configurar la IA."""
+    if s.missing_ai():
+        return None, None
+    return build_provider(s), build_transcriber(s)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or get_settings()
     pending_logins = oauth.PendingLogins()
@@ -48,28 +68,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        missing = s.missing_required()
-        if missing:
-            log.error("Faltan variables en .env: %s", ", ".join(missing))
-            raise SystemExit(f"Configura .env (faltan: {', '.join(missing)}). Ver README.")
+        if s.missing_kick():
+            log.error("Esta copia no trae la app de Kick integrada ni KICK_CLIENT_ID/SECRET en .env")
+        if s.missing_ai():
+            log.warning("IA sin configurar: elígela en el panel (%s)", ", ".join(s.missing_ai()))
         db = Database(s.db_path)
         http = httpx.AsyncClient(headers={"User-Agent": f"messages-ai/{__version__}"})
         cipher = TokenCipher(s.token_encryption_key.get_secret_value())
         tokens = TokenManager(s, db, cipher, http)
+        provider, transcriber = _build_ai(s)
         ctx = AppContext(
             settings=s, db=db, http=http, tokens=tokens, kick=KickClient(s, http, tokens),
-            transcriber=build_transcriber(s), provider=build_provider(s),
+            transcriber=transcriber, provider=provider,
         )
         state["ctx"], state["mgr"], state["cipher"] = ctx, SessionManager(ctx), cipher
+
+        async def on_cloud_applied(settings_changed: bool, removed: list[int]) -> None:
+            for acc_id in removed:
+                await state["mgr"].stop(acc_id)
+                state["mgr"].runners.pop(acc_id, None)
+            if settings_changed:
+                reload_ai()
+
+        gsync = GoogleSync(s.google_client_id, s.google_client_secret.get_secret_value(), s.google_redirect_uri,
+                           s.data_dir, db, cipher, s.token_encryption_key.get_secret_value(), http,
+                           on_applied=on_cloud_applied)
+        state["gsync"] = gsync
+        sync_task = asyncio.create_task(gsync.loop()) if gsync.available else None
+        if gsync.linked:
+            kick_sync()
         updater = UpdateChecker(s.update_repo, s.data_dir / "update_check.json", enabled=s.update_check)
         state["updater"] = updater
         update_task = asyncio.create_task(updater.check(http)) if s.update_check else None
         log.info("Messages AI %s listo en http://localhost:%s  (IA: %s · %s, transcripción: %s)",
-                 __version__, s.port, getattr(ctx.provider, "label", s.ai_provider), ctx.provider.model,
-                 s.transcriber)
+                 __version__, s.port, getattr(provider, "label", s.ai_provider),
+                 provider.model if provider else "sin configurar", s.transcriber)
         yield
-        if update_task and not update_task.done():
-            update_task.cancel()
+        for t in (update_task, sync_task):
+            if t and not t.done():
+                t.cancel()
         await state["mgr"].stop_all()
         await http.aclose()
         db.close()
@@ -95,6 +132,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def mgr() -> SessionManager:
         return state["mgr"]
+
+    def kick_sync() -> None:
+        """Sube los cambios a Google en segundo plano (si hay cuenta de Google enlazada)."""
+        g: GoogleSync | None = state.get("gsync")
+        if g and g.linked:
+            async def _run():
+                try:
+                    await g.sync()
+                except Exception:  # noqa: BLE001 - queda en g.last_error y se reintenta solo
+                    pass
+            asyncio.get_running_loop().create_task(_run())
+
+    def reload_ai() -> None:
+        cur: Settings = state["ctx"].settings
+        new = load_settings(data_dir=cur.data_dir, token_encryption_key=cur.token_encryption_key.get_secret_value())
+        try:
+            provider, transcriber = _build_ai(new)
+        except Exception as exc:  # noqa: BLE001
+            log.error("La configuración de IA no es válida: %s", exc)
+            provider, transcriber = None, None
+        state["ctx"].settings, state["ctx"].provider, state["ctx"].transcriber = new, provider, transcriber
 
     def ctx() -> AppContext:
         return state["ctx"]
@@ -125,6 +183,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------------- OAuth ----------------
     @app.get("/login")
     async def login():
+        if s.missing_kick():
+            return HTMLResponse(_page(
+                "Esta copia no puede conectar con Kick",
+                "No trae la app de Kick integrada. Descarga MessagesAI.exe desde "
+                "github.com/TVALEJO/messages-ai/releases/latest."), 503)
         verifier, challenge = oauth.make_pkce_pair()
         st = secrets.token_urlsafe(24)
         pending_logins.add(st, verifier)
@@ -146,7 +209,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return HTMLResponse(_page("Error en el login", str(exc)), 502)
         ctx().db.upsert_account(uid, name, state["cipher"].encrypt_json(tok))
         log.info("Cuenta conectada: %s (%s)", name, uid)
+        kick_sync()
         return HTMLResponse(_page(f"Cuenta '{name}' conectada", "Ya puedes cerrar esta pestaña.", ok=True))
+
+    # ---------------- Google (sincronizar entre PCs) ----------------
+    @app.get("/google/login")
+    async def google_login():
+        g: GoogleSync = state["gsync"]
+        if not g.available:
+            return HTMLResponse(_page("Login con Google no disponible",
+                                      "Esta copia no trae el login con Google integrado."), 503)
+        verifier, challenge = oauth.make_pkce_pair()
+        st = secrets.token_urlsafe(24)
+        pending_logins.add("g:" + st, verifier)
+        return RedirectResponse(google.authorize_url(g.client_id, g.redirect_uri, st, challenge))
+
+    @app.get("/google/callback")
+    async def google_callback(request: Request, code: str | None = None, error: str | None = None):
+        st = request.query_params.get("state")
+        if error or not code or not st:
+            return HTMLResponse(_page("Login con Google cancelado", error or "Falta code/state"), 400)
+        verifier = pending_logins.pop("g:" + st)
+        if not verifier:
+            return HTMLResponse(_page("Login caducado", "Vuelve a pulsar 'Entrar con Google'."), 400)
+        try:
+            email = await state["gsync"].link(code, verifier)
+        except (google.GoogleError, httpx.HTTPError, ValueError, KeyError) as exc:
+            log.error("Fallo en el login con Google: %s", exc)
+            return HTMLResponse(_page("Error con Google", str(exc)), 502)
+        log.info("Google enlazado: %s", email)
+        return HTMLResponse(_page(f"Sincronizado con {email}",
+                                  "Tus cuentas, ajustes y API keys se guardan en tu Google Drive (carpeta privada "
+                                  "de la app). En otro PC entra con la misma cuenta de Google y lo tendrás todo.",
+                                  ok=True, home=f"http://localhost:{s.port}/"))
+
+    @app.post("/api/google/sync")
+    async def google_sync_now():
+        g: GoogleSync = state["gsync"]
+        if not g.linked:
+            raise HTTPException(400, "Primero entra con Google")
+        try:
+            await g.sync()
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, f"No se pudo sincronizar: {exc}")
+        return g.public()
+
+    @app.post("/api/google/logout")
+    async def google_logout():
+        await state["gsync"].unlink()
+        return {"ok": True}
 
     # ---------------- API ----------------
     @app.get("/api/status")
@@ -154,7 +265,66 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         snap = mgr().snapshot()
         snap["version"] = __version__
         snap["update"] = state["updater"].info.public() if s.update_check else None
+        snap["setup"] = setup_state()
+        snap["google"] = state["gsync"].public()
         return snap
+
+    def setup_state() -> dict:
+        cur: Settings = ctx().settings
+        return {
+            "kick_ready": not s.missing_kick(),
+            "ai_ready": ctx().provider is not None,
+            "missing_ai": cur.missing_ai(),
+            "ai": {
+                "provider": cur.ai_provider, "model": cur.ai_model, "base_url": cur.ai_base_url,
+                "has_key": bool(cur.ai_api_key.get_secret_value() or cur.resolved_ai_key()),
+                "transcriber": cur.transcriber,
+                "has_transcribe_key": bool(cur.resolved_transcribe_key()),
+            },
+        }
+
+    @app.get("/api/setup")
+    async def get_setup():
+        out = setup_state()
+        out["providers"] = [{"name": "anthropic", "label": "Anthropic (Claude)", "local": False,
+                             "default_model": s.anthropic_model}] + [
+            {"name": p.name, "label": p.label, "local": p.local, "default_model": ""}
+            for p in PRESETS.values()]
+        out["transcribers"] = [{"name": "local", "label": "Whisper en tu PC (gratis)"},
+                               {"name": "none", "label": "Sin audio (solo imagen)"}] + [
+            {"name": p.name, "label": p.label} for p in PRESETS.values() if p.transcription]
+        return out
+
+    @app.put("/api/setup/ai")
+    async def put_setup_ai(body: AISetupBody):
+        cur: Settings = ctx().settings
+        key = cur.token_encryption_key.get_secret_value()
+        stored = user_settings.load(cur.data_dir, key)
+        values = {
+            "ai_provider": body.provider.strip(), "ai_model": body.model.strip(),
+            "ai_base_url": body.base_url.strip(), "transcriber": body.transcriber.strip(),
+            "ai_api_key": body.api_key.strip() or (stored.get("ai_api_key") if stored.get("ai_provider") == body.provider else ""),
+            "transcribe_api_key": body.transcribe_api_key.strip() or stored.get("transcribe_api_key", ""),
+        }
+        try:
+            new = Settings(**{k: v for k, v in values.items() if v or k in ("ai_model", "ai_base_url")},
+                           data_dir=cur.data_dir, token_encryption_key=key)
+        except ValidationError as exc:
+            raise HTTPException(422, "; ".join(str(e["msg"]) for e in exc.errors()))
+        missing = new.missing_ai()
+        if missing:
+            raise HTTPException(400, "Falta: " + ", ".join(missing))
+        try:
+            provider, transcriber = build_provider(new), build_transcriber(new)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(400, f"No se pudo preparar la IA: {exc}")
+        user_settings.save(cur.data_dir, key, values)
+        # Mismos ajustes de Kick/puerto; solo cambia la IA. Las sesiones activas la usan en su próximo ciclo.
+        new = load_settings(data_dir=cur.data_dir, token_encryption_key=key)
+        ctx().settings, ctx().provider, ctx().transcriber = new, provider, transcriber
+        kick_sync()
+        log.info("IA configurada desde el panel: %s · %s", getattr(provider, "label", new.ai_provider), provider.model)
+        return {"ok": True, "provider": getattr(provider, "label", new.ai_provider), "model": provider.model}
 
     @app.post("/api/update/check")
     async def update_check():
@@ -172,6 +342,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ValidationError as exc:
             raise HTTPException(422, "; ".join(str(e["msg"]) for e in exc.errors()))
         restart = mgr().apply_config(account_id, cfg)
+        kick_sync()
         if restart:
             await mgr().stop(account_id)
             await guard(mgr().start(account_id))
@@ -180,6 +351,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.put("/api/accounts/{account_id}/label")
     async def put_label(account_id: int, body: LabelBody):
         ctx().db.set_label(account_id, body.label)
+        kick_sync()
         return {"ok": True}
 
     @app.delete("/api/accounts/{account_id}")
@@ -197,10 +369,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 log.warning("No se pudo revocar el token: %s", exc)
         ctx().db.delete_account(account_id)
         mgr().runners.pop(account_id, None)
+        kick_sync()
         return {"ok": True}
 
     @app.post("/api/accounts/{account_id}/start")
     async def start(account_id: int):
+        if ctx().provider is None:
+            raise HTTPException(400, "Primero elige tu IA y pon tu API key en «Configuración».")
         await guard(mgr().start(account_id))
         return {"ok": True}
 
@@ -251,12 +426,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-def _page(title: str, body: str, ok: bool = False) -> str:
+def _page(title: str, body: str, ok: bool = False, home: str = "/") -> str:
     color = "#53fc18" if ok else "#ff5c5c"
     return (f"<!doctype html><meta charset=utf-8><title>{escape(title)}</title>"
             f"<body style='font-family:system-ui;background:#111;color:#eee;padding:40px'>"
             f"<h2 style='color:{color}'>{escape(title)}</h2><p>{escape(body)}</p>"
-            f"<p><a style='color:#53fc18' href='/'>Volver al panel</a></p>")
+            f"<p><a style='color:#53fc18' href='{escape(home)}'>Volver al panel</a></p>")
 
 
 def run() -> None:

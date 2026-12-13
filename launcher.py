@@ -1,8 +1,9 @@
 """Lanzador de Messages AI: punto de entrada del .exe (también vale con `python launcher.py`).
 
-- Primer arranque: crea `.env` junto al .exe con la clave de cifrado ya generada y lo abre
-  en el Bloc de notas para que pongas tus credenciales.
-- Si falta algo en `.env`, lo dice y vuelve a abrirlo.
+- Abre el panel en el navegador; todo se configura ahí (Conectar con Kick, elegir la IA).
+  No hay que editar ningún archivo: la app de Kick viene integrada en el .exe oficial y la
+  clave de cifrado se genera sola en data/secret.key.
+- `.env` sigue siendo opcional para usuarios avanzados.
 - Si ya está abierto, solo abre el panel en el navegador.
 - `MessagesAI.exe --selftest` comprueba que el ejecutable trae todo lo necesario.
 """
@@ -11,7 +12,6 @@ from __future__ import annotations
 import os
 import shutil
 import socket
-import subprocess
 import sys
 import traceback
 import webbrowser
@@ -31,37 +31,10 @@ def _msg(text: str, error: bool = False) -> None:
             pass
 
 
-def _edit(path: Path) -> None:
-    try:
-        if sys.platform == "win32":
-            subprocess.Popen(["notepad.exe", str(path)])
-        else:
-            webbrowser.open(path.as_uri())
-    except OSError:
-        pass
-
-
 def _port_in_use(port: int) -> bool:
     with socket.socket() as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
-
-
-def _first_run(env: Path, template: Path) -> None:
-    from cryptography.fernet import Fernet
-
-    text = template.read_text(encoding="utf-8") if template.exists() else "TOKEN_ENCRYPTION_KEY=\n"
-    key = Fernet.generate_key().decode()
-    text = text.replace("TOKEN_ENCRYPTION_KEY=\n", f"TOKEN_ENCRYPTION_KEY={key}\n", 1)
-    env.write_text(text, encoding="utf-8")
-    _edit(env)
-    _msg(
-        "Primer arranque: he creado el archivo de configuración\n\n"
-        f"{env}\n\n"
-        "Ya tiene la clave de cifrado generada. Rellena KICK_CLIENT_ID, KICK_CLIENT_SECRET, "
-        "AI_PROVIDER, AI_API_KEY y AI_MODEL, guarda y vuelve a abrir Messages AI.\n\n"
-        "Guarda una copia de TOKEN_ENCRYPTION_KEY: sin ella tendrás que reconectar las cuentas."
-    )
 
 
 def selftest() -> int:
@@ -78,6 +51,13 @@ def selftest() -> int:
 
     check("interfaz web (static/index.html)", lambda: (RESOURCE_DIR / "static" / "index.html").stat().st_size)
     check("plantilla .env.example", lambda: (RESOURCE_DIR / ".env.example").stat().st_size)
+
+    def _kick():
+        from app import kick_builtin
+
+        return "integrada" if kick_builtin.CLIENT_ID else "no integrada (necesita .env)"
+
+    check("app de Kick", _kick)
 
     def _sl():
         from streamlink import Streamlink
@@ -118,15 +98,10 @@ def selftest() -> int:
 
 
 def main() -> int:
-    from app.config import BASE_DIR, RESOURCE_DIR
-
     if "--selftest" in sys.argv:
         return selftest()
 
-    env = BASE_DIR / ".env"
-    if not env.exists():
-        _first_run(env, RESOURCE_DIR / ".env.example")
-        return 0
+    from app.config import BASE_DIR
 
     # ffmpeg.exe junto al .exe tiene prioridad si no configuraste FFMPEG_PATH
     local_ffmpeg = BASE_DIR / "ffmpeg.exe"
@@ -136,12 +111,9 @@ def main() -> int:
     from app.config import get_settings
 
     s = get_settings()
-    missing = s.missing_required()
-    if missing:
-        _edit(env)
-        _msg("Falta configurar en .env:\n\n- " + "\n- ".join(missing) + "\n\nRellénalo, guarda y vuelve a abrir.",
-             error=True)
-        return 1
+    if s.missing_kick():
+        print("AVISO: esta copia no trae la app de Kick integrada. Descarga el .exe oficial desde\n"
+              "       https://github.com/TVALEJO/messages-ai/releases/latest")
 
     url = f"http://localhost:{s.port}/"
     if _port_in_use(s.port):

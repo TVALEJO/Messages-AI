@@ -109,7 +109,71 @@ function renderUpdate(u) {
   box.append(txt, link, document.createTextNode(" "), close);
 }
 
+// ---------------- Configuración (Kick + IA) ----------------
+let setupInfo = null, setupForced = false;
+
+async function loadSetup() {
+  setupInfo = await api("GET", "/api/setup");
+  const f = $("#aiForm");
+  const opt = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; };
+  f.provider.replaceChildren(...setupInfo.providers.map(p => opt(p.name, p.label)));
+  f.transcriber.replaceChildren(...setupInfo.transcribers.map(t => opt(t.name, t.label)));
+  f.provider.value = setupInfo.ai.provider; f.transcriber.value = setupInfo.ai.transcriber;
+  f.model.value = setupInfo.ai.model; f.base_url.value = setupInfo.ai.base_url;
+  f.api_key.placeholder = setupInfo.ai.has_key ? "guardada ✓ (deja vacío para conservarla)" : "pega tu key";
+  syncAiForm();
+}
+
+function syncAiForm() {
+  const f = $("#aiForm"), p = setupInfo.providers.find(x => x.name === f.provider.value) || {};
+  f.model.placeholder = p.default_model ? `${p.default_model} (por defecto)` : "nombre del modelo (míralo en la web del proveedor)";
+  $(".baseurl", f).classList.toggle("hidden", f.provider.value !== "custom");
+  $(".tkey", f).classList.toggle("hidden", ["local", "none"].includes(f.transcriber.value));
+  f.api_key.required = !p.local && !setupInfo.ai.has_key;
+}
+
+function renderSetup(st, accounts) {
+  const need = !st.kick_ready || !st.ai_ready || !accounts;
+  $("#setup").classList.toggle("hidden", !(need || setupForced));
+  $("#kickWarn").classList.toggle("hidden", st.kick_ready);
+  $("#stepKick .ok").textContent = accounts ? `✓ ${accounts} cuenta(s) conectada(s)` : "";
+  $("#stepAI").classList.toggle("done", st.ai_ready);
+  if (need && !setupInfo) loadSetup().catch(() => {});
+}
+
+$("#setupBtn").onclick = async () => { setupForced = !setupForced; if (setupForced) await loadSetup(); refresh(); };
+$("#aiForm").onchange = (ev) => { if (["provider", "transcriber"].includes(ev.target.name)) syncAiForm(); };
+$("#aiForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const saved = $("#aiForm .saved");
+  try {
+    const r = await api("PUT", "/api/setup/ai", readForm(ev.target));
+    saved.textContent = `Guardado ✓ ${r.provider} · ${r.model}`;
+    ev.target.api_key.value = ""; ev.target.transcribe_api_key.value = "";
+    setupForced = false; await loadSetup(); refresh();
+  } catch (e) { saved.textContent = "Error: " + e.message; }
+};
+
+function renderGoogle(g) {
+  $("#googleBox").classList.toggle("hidden", !g.available);
+  $("#googleHint").classList.toggle("hidden", !g.available || g.linked);
+  $("#googleLogin").classList.toggle("hidden", g.linked);
+  for (const id of ["#googleUser", "#googleSync", "#googleLogout"]) $(id).classList.toggle("hidden", !g.linked);
+  if (g.linked) {
+    const when = g.last_sync ? new Date(g.last_sync * 1000).toLocaleTimeString() : "pendiente";
+    $("#googleUser").textContent = `☁ ${g.email} · ${g.error ? "error: " + g.error : "sincronizado " + when}`;
+  }
+}
+
+$("#googleSync").onclick = () => api("POST", "/api/google/sync").then(refresh).catch(e => alert(e.message));
+$("#googleLogout").onclick = async () => {
+  if (!confirm("¿Dejar de sincronizar este PC con Google? Lo guardado en este PC y en tu Drive no se borra.")) return;
+  await api("POST", "/api/google/logout").catch(e => alert(e.message)); refresh();
+};
+
 function render(data) {
+  if (data.setup) renderSetup(data.setup, data.accounts.length);
+  if (data.google) renderGoogle(data.google);
   $("#panicBanner").classList.toggle("hidden", !data.panic);
   renderUpdate(data.update);
   $("#globals").textContent =
@@ -117,7 +181,7 @@ function render(data) {
     `Intervalo mínimo global: ${data.min_interval_floor}s · Tope: ${data.max_per_hour_cap}/h`;
   const main = $("#accounts");
   if (!data.accounts.length) {
-    main.innerHTML = '<p class="muted">No hay cuentas. Pulsa «Conectar cuenta» e inicia sesión en Kick.</p>';
+    main.innerHTML = '<p class="muted">No hay cuentas todavía. Pulsa «Conectar con Kick» e inicia sesión.</p>';
     cards.clear(); return;
   }
   main.querySelector("p.muted")?.remove();
