@@ -99,7 +99,8 @@ No necesitas Python ni editar archivos.
    - **Conectar con Kick**: te lleva a Kick, inicias sesión y vuelves. No hay que crear ninguna app ni copiar claves.
    - **Pega tu API key** (Claude, OpenAI, Gemini, Groq, OpenRouter, xAI, DeepSeek, Mistral, Together…). Se detecta sola de qué proveedor es, se comprueba que funciona, se elige un modelo de su lista real y se guarda cifrada. Puedes cambiar el modelo en la lista desplegable. Para Ollama o LM Studio elige el proveedor y se listan los modelos que tengas instalados.
      - La key solo se prueba contra los proveedores que encajan con su formato (`sk-ant-` → Anthropic, `gsk_` → Groq, `sk-or-` → OpenRouter, `AIza` → Gemini, `xai-` → xAI…). Una `sk-` genérica se prueba en OpenAI y luego en DeepSeek.
-5. Configura el canal en la tarjeta de la cuenta y pulsa **Activar**.
+5. Elige la cuenta en la barra lateral, configura el canal y pulsa **Activar**.
+6. **¿Más cuentas?** Pulsa **Añadir cuenta**: se abre el login de Kick en una ventana privada (Chrome, Edge, Brave o Firefox) para que no se mezcle con la sesión que ya tienes abierta. **No hace falta crear otra app de Kick**: la misma app sirve para todas tus cuentas.
 
 **La ventana negra es el programa**: muestra los logs y, si la cierras, se detiene.
 
@@ -112,10 +113,10 @@ Notas:
 
 Con **Entrar con Google**, Messages AI guarda un único archivo en la **carpeta privada de la app dentro de tu Google Drive** ([appDataFolder](https://developers.google.com/workspace/drive/api/guides/appdata)). No aparece entre tus archivos y **solo esta app puede leerlo**, y solo con tu cuenta de Google. Pide únicamente tu email/nombre y el permiso `drive.appdata`, no acceso al resto de tu Drive.
 
-- Se sincroniza solo cada 30 s y justo después de cada cambio. El botón ⟳ fuerza una sincronización.
+- Se sincroniza solo cada 30 s y justo después de cada cambio. «Sincronizar ahora» fuerza una sincronización.
 - Lo que cambias en un PC gana sobre la nube. Si borras una cuenta en un PC, se borra en los demás.
 - **Úsalo en un PC a la vez**: Kick renueva los tokens y cada PC adopta el más reciente al sincronizar.
-- «Salir» deja de sincronizar ese PC. No borra nada local ni en tu Drive.
+- «Desvincular» deja de sincronizar ese PC. No borra nada local ni en tu Drive.
 - Las API keys y los tokens van dentro de ese archivo, protegidos por tu cuenta de Google. Activa la verificación en dos pasos en Google.
 
 ## Para el dueño del proyecto: integrar las apps de Kick y Google (una sola vez)
@@ -138,10 +139,14 @@ Para que los usuarios solo pulsen botones, el `.exe` oficial lleva integradas **
 
 **4. Publicar**: sube la versión en `app/version.py`, haz commit y crea la etiqueta:
 ```powershell
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
-El workflow [`release.yml`](.github/workflows/release.yml) pasa los tests, construye el `.exe` con las apps integradas, ejecuta el autodiagnóstico y lo sube al Release. Los usuarios con la versión anterior verán el aviso de actualización.
+El workflow [`release.yml`](.github/workflows/release.yml) pasa los tests, construye el `.exe` con las apps integradas, ejecuta el autodiagnóstico y sube al Release:
+- `MessagesAI.exe` y `MessagesAI.exe.sha256`
+- `messages-ai-vX.Y.Z.zip` (el código, para quien lo usa con Python) y `messages-ai-vX.Y.Z.zip.sha256`
+
+Una etiqueta con guion (`v1.4.0-beta.1`) se publica como **pre-release**: solo la reciben quienes activen el canal beta.
 
 > Seguridad: Google declara que el secreto de un cliente de escritorio no es confidencial. El de Kick va ofuscado dentro del `.exe`, pero alguien con experiencia podría extraerlo. Si pasa, regenera el secreto en Kick, actualiza el secreto de GitHub y publica una versión nueva.
 
@@ -165,19 +170,39 @@ Desde el código no hay apps integradas: pon `KICK_CLIENT_ID`/`KICK_CLIENT_SECRE
 ## Uso del panel
 
 1. **Conectar con Kick**: la cuenta queda guardada y el token se renueva solo.
-   - **Para añadir otra cuenta** sin cerrar sesión en Kick: «Copiar enlace de login» y ábrelo en una **ventana privada**.
-2. En la tarjeta de la cuenta: canal (slug), juego, idioma, personalidad, intervalos, longitud, límite por hora y presupuesto. Pulsa **Guardar**.
+   - **Gestor de cuentas** (barra lateral): cada cuenta muestra su estado con un punto de color. Pulsa una para ver su configuración y actividad.
+   - **Añadir cuenta** abre el login de Kick en una ventana privada. Si no encuentra ningún navegador compatible, copia el enlace para que lo pegues tú.
+   - **Cerrar sesión** detiene la cuenta, revoca su acceso en Kick y **conserva su configuración**. **Volver a entrar** la reactiva sin perder nada.
+   - **Eliminar cuenta** la quita de Messages AI y borra su configuración.
+2. En la vista de la cuenta: canal (slug), juego, idioma, personalidad, intervalos, longitud, límite por hora y presupuesto. Pulsa **Guardar**.
 3. **Activar**. Después la sesión espera un intervalo aleatorio entre el mínimo y el máximo.
 4. Con «Aprobar cada mensaje» verás el frame y el comentario propuesto: puedes **editarlo**, **enviarlo** o **descartarlo** (caduca a los 3 minutos).
 5. **PÁNICO** (o `Ctrl+Shift+X`) detiene todas las sesiones al instante.
-6. **⚙ IA** vuelve a abrir la configuración de la IA.
+6. **Inteligencia artificial** (barra lateral) cambia la key o el modelo. **Ajustes**: actualizaciones y tema oscuro, claro o el del sistema.
 
 ## Actualizaciones
 
-Al arrancar, Messages AI consulta la última versión publicada en GitHub con el endpoint [Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). Si hay una más nueva, el panel muestra un aviso con el enlace de descarga.
+Messages AI se actualiza desde las [Releases de GitHub](https://github.com/TVALEJO/messages-ai/releases). Se configura en **Ajustes → Actualizaciones**:
 
-- Consulta **como mucho una vez al día** y reutiliza el `ETag` con `If-None-Match` ([buenas prácticas](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)). Si nada cambió, GitHub responde `304`, que no gasta cuota.
-- **Solo avisa**: no descarga ni instala nada. Se desactiva con `UPDATE_CHECK=false` en `.env`.
+| Modo | Qué hace |
+|---|---|
+| **Preguntar** (por defecto) | Avisa con un banner: «Actualizar ahora», «Más tarde» o «Ver cambios» (las notas de la versión). |
+| **Automático** | Descarga e instala sola la versión nueva, **solo cuando no hay sesiones activas**. |
+| **Desactivado** | No consulta nada. «Buscar actualizaciones» sigue funcionando a mano. |
+
+Cómo funciona:
+- Consulta al arrancar y cada **6 horas** (configurable de 1 a 24 h) con [Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release), reutilizando el `ETag` con `If-None-Match`. Sin internet falla en silencio y lo reintenta más tarde.
+- Compara versiones semver de verdad (`1.10.0` > `1.9.0`). Las **betas** (pre-releases) solo se ofrecen con el **canal beta** activado.
+- Descarga en segundo plano, solo por HTTPS, con barra de progreso, y **comprueba el SHA-256** contra el archivo `.sha256` de la Release. Si no coincide, borra la descarga y avisa.
+- **Nunca actualiza con sesiones activas**: te pide confirmación para detenerlas.
+- Un **ayudante aparte** espera a que se cierre la app, guarda una copia de seguridad de la versión actual, instala la nueva sin tocar `data/` ni `.env`, reinstala dependencias si cambió `requirements.txt` y vuelve a abrir la app. Si la versión nueva no arranca, **vuelve sola a la anterior** y te lo dice en el panel. Guarda solo las 2 últimas copias de seguridad (`data/updates/backups`).
+- El zip se extrae de forma segura: rechaza rutas absolutas y con `..`.
+- **Clon de git**: «Actualizar» hace `git pull --ff-only`, solo si no tienes cambios locales sin guardar.
+- Registro: `data/update.log`.
+
+Variables opcionales en `.env`: `UPDATE_CHECK=false` (apaga todo), `UPDATE_REPO=usuario/repo` (otro repositorio), `UPDATE_GITHUB_TOKEN` (solo para un repositorio privado; nunca se guarda en el panel).
+
+> **Si tienes la v1.2.x o anterior**: esas versiones solo avisaban. Descarga la v1.3.0 a mano una vez; a partir de ahí se actualiza sola.
 
 ## Pruebas
 
