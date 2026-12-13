@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Messages AI · panel local</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Messages AI</h1>
+  <div id="globals"></div>
+  <div class="actions">
+    <a class="btn" href="/login" target="_blank" rel="noopener" title="Abre el login de Kick. Para otra cuenta usa una ventana privada.">+ Conectar cuenta</a>
+    <button class="btn ghost" id="copyLogin" title="Copia el enlace para pegarlo en una ventana privada">Copiar enlace de login</button>
+    <button class="btn panic" id="panicBtn" title="Detiene todas las sesiones (Ctrl+Shift+X)">PÁNICO</button>
+  </div>
+</header>
+<div id="panicBanner" class="banner hidden">Pánico activo: todas las sesiones están detenidas. <button class="btn ghost" id="clearPanic">Desactivar pánico</button></div>
+<main id="accounts"><p class="muted">Cargando…</p></main>
+
+<template id="cardTpl">
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <span class="dot"></span>
+        <strong class="username"></strong>
+        <input class="label" placeholder="etiqueta (ej. Minecraft)" maxlength="60">
+      </div>
+      <div class="controls">
+        <button class="btn start">Activar</button>
+        <button class="btn ghost pause">Pausar</button>
+        <button class="btn ghost stop">Detener</button>
+        <button class="btn ghost danger remove" title="Desconectar y borrar la cuenta">✕</button>
+      </div>
+    </div>
+    <div class="status"><span class="detail"></span> <span class="next muted"></span></div>
+    <div class="error hidden"></div>
+    <div class="grid">
+      <form class="cfg">
+        <label>Canal (slug)<input name="channel_slug" placeholder="ej. nombre_del_canal" required></label>
+        <label>Juego<input name="game" placeholder="Minecraft"></label>
+        <label>Idioma<input name="language"></label>
+        <label class="wide">Personalidad / estilo<textarea name="personality" rows="2"></textarea></label>
+        <label>Intervalo mín. (s)<input name="min_interval_s" type="number" min="10"></label>
+        <label>Intervalo máx. (s)<input name="max_interval_s" type="number" min="10"></label>
+        <label>Máx. caracteres<input name="max_chars" type="number" min="10" max="500"></label>
+        <label>Máx. mensajes/hora<input name="max_per_hour" type="number" min="1"></label>
+        <label>Presupuesto diario (USD)<input name="daily_budget_usd" type="number" step="0.1" min="0"></label>
+        <label class="check"><input name="require_approval" type="checkbox"> Aprobar cada mensaje</label>
+        <label class="check"><input name="skip_if_not_live" type="checkbox"> Solo si está en directo</label>
+        <div class="wide row"><button class="btn" type="submit">Guardar</button><span class="saved muted"></span></div>
+      </form>
+      <div class="side">
+        <div class="stats"></div>
+        <div class="pending"></div>
+        <details><summary>Última transcripción</summary><p class="transcript muted"></p></details>
+        <details class="hist"><summary>Historial</summary><ul class="history"></ul></details>
+      </div>
+    </div>
+  </section>
+</template>
+<script src="/static/app.js"></script>
+</body>
+</html>
