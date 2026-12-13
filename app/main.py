@@ -20,6 +20,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from .ai import detect as ai_detect
+from .ai import pool as ai_pool
 from .ai.providers import build_provider
 from .browser import open_private
 from .cloud import google
@@ -67,6 +68,30 @@ class DetectBody(BaseModel):
     base_url: str = ""
 
 
+class PoolAddBody(BaseModel):
+    api_key: str = ""
+    provider: str = ""           # vacío = adivinarlo por la key
+    model: str = ""              # vacío = elegirlo solo
+    base_url: str = ""
+    label: str = ""
+
+
+class PoolEditBody(BaseModel):
+    label: str | None = None
+    model: str | None = None
+    enabled: bool | None = None
+    primary: bool = False
+
+
+class PoolSettingsBody(BaseModel):
+    auto: bool
+
+
+class TranscriberBody(BaseModel):
+    transcriber: str
+    transcribe_api_key: str = ""
+
+
 class AISetupBody(BaseModel):
     provider: str
     api_key: str = ""            # vacío = conservar la guardada
@@ -77,10 +102,14 @@ class AISetupBody(BaseModel):
 
 
 def _build_ai(s: Settings):
-    """Proveedor + transcriptor, o (None, None) si falta configurar la IA."""
+    """Proveedor (el pool, si hay keys en él) + transcriptor, o (None, None) si falta configurar la IA."""
     if s.missing_ai():
         return None, None
-    return build_provider(s), build_transcriber(s)
+    entries, auto = ai_pool.load(s.data_dir, s.token_encryption_key.get_secret_value())
+    provider = ai_pool.build(s, entries, auto) if entries else build_provider(s)
+    if provider is None:
+        return None, None
+    return provider, build_transcriber(s)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -98,7 +127,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         http = httpx.AsyncClient(headers={"User-Agent": f"messages-ai/{__version__}"})
         cipher = TokenCipher(s.token_encryption_key.get_secret_value())
         tokens = TokenManager(s, db, cipher, http)
-        provider, transcriber = _build_ai(s)
+        try:
+            ai_pool.migrate(s.data_dir, s.token_encryption_key.get_secret_value())
+        except Exception:  # noqa: BLE001
+            log.exception("No se pudo pasar la key guardada al pool")
+        try:
+            provider, transcriber = _build_ai(s)
+        except Exception as exc:  # noqa: BLE001
+            log.error("La configuración de IA no es válida: %s", exc)
+            provider, transcriber = None, None
         ctx = AppContext(
             settings=s, db=db, http=http, tokens=tokens, kick=KickClient(s, http, tokens),
             transcriber=transcriber, provider=provider,
@@ -318,6 +355,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         snap["update"] = state["updater"].public() if s.update_check else None
         snap["setup"] = setup_state()
         snap["google"] = state["gsync"].public()
+        p = ctx().provider
+        snap["pool"] = {"size": p.size if isinstance(p, ai_pool.PooledProvider) else (1 if p else 0),
+                        "auto": p.auto if isinstance(p, ai_pool.PooledProvider) else False}
         return snap
 
     def setup_state() -> dict:
@@ -390,12 +430,131 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(400, f"No se pudo preparar la IA: {exc}")
         user_settings.save(cur.data_dir, key, values)
+        # La key de este formulario entra en el pool como principal (o se actualiza si ya estaba)
+        entries, auto = ai_pool.load(cur.data_dir, key)
+        dup = ai_pool.find_duplicate(entries, values["ai_provider"], values["ai_api_key"], values["ai_base_url"])
+        if dup:
+            entries = ai_pool.update(entries, dup["id"], {"model": values["ai_model"], "enabled": True, "primary": True})
+        else:
+            entries = [ai_pool.new_entry(values["ai_provider"], values["ai_api_key"], values["ai_model"],
+                                         values["ai_base_url"])] + entries
+        ai_pool.save(cur.data_dir, key, entries)
         # Mismos ajustes de Kick/puerto; solo cambia la IA. Las sesiones activas la usan en su próximo ciclo.
-        new = load_settings(data_dir=cur.data_dir, token_encryption_key=key)
-        ctx().settings, ctx().provider, ctx().transcriber = new, provider, transcriber
+        reload_ai()
         kick_sync()
         log.info("IA configurada desde el panel: %s · %s", getattr(provider, "label", new.ai_provider), provider.model)
         return {"ok": True, "provider": getattr(provider, "label", new.ai_provider), "model": provider.model}
+
+    # ---------------- Gestor de APIs (pool) ----------------
+    def pool_state() -> tuple[list[dict], bool, str]:
+        cur: Settings = ctx().settings
+        key = cur.token_encryption_key.get_secret_value()
+        entries, auto = ai_pool.load(cur.data_dir, key)
+        return entries, auto, key
+
+    def pool_public() -> dict:
+        entries, auto, _ = pool_state()
+        p = ctx().provider
+        current = p.current.entry["id"] if isinstance(p, ai_pool.PooledProvider) else None
+        out = ai_pool.public(entries, auto, current)
+        out["ai_ready"] = p is not None
+        return out
+
+    def pool_save(entries: list[dict], auto: bool | None = None) -> dict:
+        cur: Settings = ctx().settings
+        ai_pool.save(cur.data_dir, cur.token_encryption_key.get_secret_value(), entries, auto)
+        reload_ai()
+        kick_sync()
+        return pool_public()
+
+    @app.get("/api/ai/pool")
+    async def get_pool():
+        return pool_public()
+
+    @app.post("/api/ai/pool")
+    async def add_to_pool(body: PoolAddBody):
+        entries, _, _ = pool_state()
+        key, provider, base_url = body.api_key.strip(), body.provider.strip(), body.base_url.strip()
+        if not key and not (provider and PRESETS.get(provider) and PRESETS[provider].local):
+            raise HTTPException(400, "Pega una API key")
+        # Comprobación inmediata, antes de llamar al proveedor
+        if key and ai_pool.find_duplicate(entries, provider or "?", key, base_url):
+            raise HTTPException(409, "Esta API ya existe en el pool")
+        try:
+            found = await ai_detect.detect(ctx().http, key, provider or None, base_url)
+        except ai_detect.KeyRejected as exc:
+            log.info("Key no reconocida (%s)", exc)
+            raise HTTPException(400, "No reconozco esta API key o no es válida")
+        entry = ai_pool.new_entry(found.provider, key, body.model.strip() or found.model, base_url, body.label)
+        try:
+            entries = ai_pool.add(entries, entry)
+        except ai_pool.DuplicateKey as exc:
+            raise HTTPException(409, str(exc))
+        except ai_pool.PoolError as exc:
+            raise HTTPException(400, str(exc))
+        es = ai_pool.entry_settings(ctx().settings, entry)
+        if es.missing_ai():
+            raise HTTPException(400, "Falta: " + ", ".join(es.missing_ai()))
+        try:
+            build_provider(es)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(400, f"No se pudo preparar la IA: {exc}")
+        out = pool_save(entries)
+        log.info("Key añadida al pool: %s · %s", found.label, entry["model"])
+        out.update(added=entry["id"], provider_label=found.label, model=entry["model"], models=found.models)
+        return out
+
+    @app.patch("/api/ai/pool/{entry_id}")
+    async def edit_pool_entry(entry_id: str, body: PoolEditBody):
+        entries, _, _ = pool_state()
+        try:
+            entries = ai_pool.update(entries, entry_id, body.model_dump())
+        except KeyError as exc:
+            raise HTTPException(404, str(exc).strip("'\""))
+        return pool_save(entries)
+
+    @app.delete("/api/ai/pool/{entry_id}")
+    async def delete_pool_entry(entry_id: str):
+        entries, _, _ = pool_state()
+        try:
+            entries = ai_pool.remove(entries, entry_id)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc).strip("'\""))
+        return pool_save(entries)
+
+    @app.put("/api/ai/pool/settings")
+    async def pool_settings(body: PoolSettingsBody):
+        entries, _, _ = pool_state()
+        return pool_save(entries, body.auto)
+
+    @app.get("/api/ai/pool/{entry_id}/models")
+    async def pool_entry_models(entry_id: str):
+        entries, _, _ = pool_state()
+        e = next((x for x in entries if x["id"] == entry_id), None)
+        if not e:
+            raise HTTPException(404, "Esa key no está en el pool")
+        try:
+            found = await ai_detect.detect(ctx().http, e.get("key", ""), e["provider"], e.get("base_url", ""))
+        except ai_detect.KeyRejected:
+            raise HTTPException(400, "El proveedor ya no acepta esta key")
+        return {"models": found.models, "suggested": found.model}
+
+    @app.put("/api/setup/transcriber")
+    async def put_transcriber(body: TranscriberBody):
+        allowed = {"local", "none"} | {p.name for p in PRESETS.values() if p.transcription}
+        if body.transcriber not in allowed:
+            raise HTTPException(400, "Opción de audio desconocida")
+        cur: Settings = ctx().settings
+        values = {"transcriber": body.transcriber}
+        if body.transcribe_api_key.strip():
+            values["transcribe_api_key"] = body.transcribe_api_key.strip()
+        user_settings.save(cur.data_dir, cur.token_encryption_key.get_secret_value(), values)
+        reload_ai()
+        kick_sync()
+        st = setup_state()
+        if not st["ai_ready"] and st["missing_ai"]:
+            st["warning"] = "Falta: " + ", ".join(st["missing_ai"])
+        return st
 
     def updater() -> Updater:
         if not s.update_check:

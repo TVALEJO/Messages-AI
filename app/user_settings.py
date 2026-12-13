@@ -14,9 +14,10 @@ from .crypto import TokenCipher
 
 FILE_NAME = "user_settings.json"
 PLAIN_FIELDS = ("ai_provider", "ai_model", "ai_base_url", "transcriber", "transcribe_model", "transcribe_base_url")
-SECRET_FIELDS = ("ai_api_key", "transcribe_api_key")
+SECRET_FIELDS = ("ai_api_key", "transcribe_api_key", "ai_pool")  # ai_pool: lista de keys del pool
 # Ajustes de actualización elegidos en «Ajustes» (no son texto: se guardan con su tipo)
-TYPED_FIELDS = {"update_mode": str, "update_beta": bool, "update_interval_hours": (int, float)}
+TYPED_FIELDS = {"update_mode": str, "update_beta": bool, "update_interval_hours": (int, float),
+                "ai_pool_auto": bool}
 
 
 def path(data_dir: Path) -> Path:
