@@ -163,11 +163,14 @@ async function detectAI(body, autosave) {
   }
 }
 
-$("#aiForm").api_key.addEventListener("input", (ev) => {
+function scheduleDetect(ev, delay) {
   clearTimeout(detectTimer);
-  const key = ev.target.value.trim();
-  if (key.length >= 20) detectTimer = setTimeout(() => detectAI({ api_key: key }, true), 500);
-});
+  const key = $("#aiForm").api_key.value.trim();
+  if (key.length >= 20) detectTimer = setTimeout(() => detectAI({ api_key: key }, true), delay);
+}
+// input (teclear), paste (pegar), change/blur (autocompletado o gestor de contraseñas)
+for (const evName of ["input", "change"]) $("#aiForm").api_key.addEventListener(evName, (ev) => scheduleDetect(ev, 500));
+$("#aiForm").api_key.addEventListener("paste", (ev) => setTimeout(() => scheduleDetect(ev, 50), 0));
 
 $("#aiForm").onchange = (ev) => {
   if (!["provider", "transcriber"].includes(ev.target.name)) return;

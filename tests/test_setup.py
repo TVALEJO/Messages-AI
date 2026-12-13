@@ -53,3 +53,15 @@ def test_login_without_kick_app_explains(tmp_path):
     with TestClient(create_app(s), base_url=f"http://localhost:{s.port}") as c:
         r = c.get("/login", follow_redirects=False)
         assert r.status_code == 503 and "releases" in r.text
+
+
+def test_panel_assets_are_versioned_and_not_cached(tmp_path):
+    from app.version import __version__
+
+    s = Settings(_env_file=None, kick_client_id="c", kick_client_secret="s", data_dir=tmp_path,
+                 transcriber="none", update_check=False)
+    with TestClient(create_app(s), base_url=f"http://localhost:{s.port}") as c:
+        r = c.get("/")
+        assert f"app.js?v={__version__}" in r.text and "__V__" not in r.text
+        assert r.headers["cache-control"] == "no-cache"
+        assert c.get(f"/static/app.js?v={__version__}").headers["cache-control"] == "no-cache"

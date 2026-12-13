@@ -135,7 +135,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return JSONResponse({"detail": "Origen no permitido"}, status_code=403)
             if request.headers.get("x-kc") != "1":  # cabecera propia: obliga a preflight CORS
                 return JSONResponse({"detail": "Falta cabecera X-KC"}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"  # revalida siempre: nada de JS viejo tras actualizar
+        return response
 
     def mgr() -> SessionManager:
         return state["mgr"]
@@ -185,7 +188,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/")
     async def index():
-        return FileResponse(STATIC_DIR / "index.html")
+        # La versión en las URLs de app.js/style.css obliga al navegador a usar los archivos nuevos tras actualizar
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace("__V__", __version__)
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     # ---------------- OAuth ----------------
     @app.get("/login")
