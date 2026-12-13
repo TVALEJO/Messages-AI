@@ -2,7 +2,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const STATE_TXT = { stopped: "Detenida", starting: "Iniciando", running: "Activa", paused: "Pausada", error: "Error" };
-const TITLES = { welcome: "Inicio", ai: "Inteligencia artificial", sync: "Sincronización", settings: "Ajustes" };
+const TITLES = { welcome: "Inicio", ai: "APIs de IA", sync: "Sincronización", settings: "Ajustes" };
 const accounts = new Map(); // id -> {nav, view, filled, pendKey}
 let last = null, view = localStorage.getItem("view") || "welcome", offline = false, bootVersion = null;
 
@@ -100,7 +100,7 @@ function show(name) {
     $(`.nav-item[data-view="${name}"]`)?.classList.add("active");
     $("#viewTitle").textContent = TITLES[name] || "";
   }
-  if (name === "ai" && !setupInfo) loadSetup().catch(fail);
+  if (name === "ai") loadAI().catch(fail);
   window.scrollTo({ top: 0 });
 }
 for (const n of $$(".nav-item[data-view]")) n.onclick = () => show(n.dataset.view);
@@ -230,87 +230,157 @@ function renderAccount(a, rec, data) {
   if (rec.pendKey !== pendKey) { renderPending(a, v); rec.pendKey = pendKey; }
 }
 
-// ---------------- inteligencia artificial ----------------
-let setupInfo = null;
+// ---------------- APIs de IA (pool) ----------------
+let setupInfo = null, poolData = null;
+const poolRows = new Map(); // id -> elemento
 
 async function loadSetup() {
   setupInfo = await api("GET", "/api/setup");
-  const f = $("#aiForm");
   const opt = (val, t) => { const o = el("option", "", t); o.value = val; return o; };
-  f.provider.replaceChildren(...setupInfo.providers.map(p => opt(p.name, p.label)));
-  f.transcriber.replaceChildren(...setupInfo.transcribers.map(t => opt(t.name, t.label)));
-  f.provider.value = setupInfo.ai.provider; f.transcriber.value = setupInfo.ai.transcriber;
-  f.model.value = setupInfo.ai.model; f.base_url.value = setupInfo.ai.base_url;
-  f.api_key.placeholder = setupInfo.ai.has_key ? "Guardada. Déjala vacía para conservarla o pega otra."
-    : "Pega aquí tu key de Claude, OpenAI, Gemini, Groq, OpenRouter...";
-  $("#aiCurrent").textContent = setupInfo.ai_ready ? `En uso: ${providerLabel(setupInfo.ai.provider)} · ${setupInfo.ai.model || "modelo por defecto"}`
-    : "Pega tu API key: detecto el proveedor y elijo el modelo.";
-  syncAiForm();
+  const add = $("#poolAdd"), audio = $("#audioForm");
+  add.provider.replaceChildren(opt("", "Detectar por la key"), ...setupInfo.providers.map(p => opt(p.name, p.label)));
+  audio.transcriber.replaceChildren(...setupInfo.transcribers.map(t => opt(t.name, t.label)));
+  audio.transcriber.value = setupInfo.ai.transcriber;
+  syncForms();
 }
 
-const providerLabel = (name) => (setupInfo?.providers.find(p => p.name === name) || {}).label || name;
-
-function syncAiForm() {
-  const f = $("#aiForm"), p = setupInfo.providers.find(x => x.name === f.provider.value) || {};
-  f.model.placeholder = p.default_model ? `${p.default_model} (por defecto)` : "Se rellena solo al detectar la key";
-  $(".baseurl", f).classList.toggle("hidden", f.provider.value !== "custom");
-  $(".tkey", f).classList.toggle("hidden", ["local", "none"].includes(f.transcriber.value));
-}
-
-let detectTimer = null, detectSeq = 0;
-async function detectAI(body, autosave) {
+async function loadAI() {
   if (!setupInfo) await loadSetup();
-  const f = $("#aiForm"), out = $(".detect", f), seq = ++detectSeq;
+  await loadPool();
+}
+
+function syncForms() {
+  const add = $("#poolAdd"), audio = $("#audioForm");
+  const p = setupInfo?.providers.find(x => x.name === add.provider.value) || {};
+  $(".baseurl", add).classList.toggle("hidden", !(add.provider.value === "custom" || p.local));
+  $(".tkey", audio).classList.toggle("hidden", ["local", "none"].includes(audio.transcriber.value));
+}
+$("#poolAdd").provider.onchange = syncForms;
+$("#audioForm").transcriber.onchange = syncForms;
+
+const POOL_HELP = {
+  true: "Activado: reparte las peticiones entre todas las keys activas y, si una falla (límite, saldo o caída), pasa sola a la siguiente.",
+  false: "Desactivado: solo se usa la key principal. Si falla, se para hasta que lo arregles.",
+};
+const STATE_CHIP = { ok: ["Funciona", "ok"], idle: ["Sin usar", ""], cooldown: ["En pausa", "warn"], error: ["Con errores", "danger"] };
+
+async function loadPool() {
+  try { renderPool(await api("GET", "/api/ai/pool")); } catch (e) { fail(e); }
+}
+
+function renderPool(d) {
+  poolData = d;
+  $("#poolAuto").checked = d.auto;
+  $("#poolHelp").textContent = POOL_HELP[d.auto];
+  const n = d.entries.length;
+  $("#poolSummary").textContent = !n ? "Sin keys todavía."
+    : `${n} ${n === 1 ? "key" : "keys"} · ${d.active} ${d.active === 1 ? "activa" : "activas"}`;
+  const seen = new Set();
+  d.entries.forEach((e, i) => {
+    seen.add(e.id);
+    const row = poolRows.get(e.id) || makePoolRow(e);
+    fillPoolRow(row, e);
+    if ($("#poolList").children[i] !== row) $("#poolList").insertBefore(row, $("#poolList").children[i] || null);
+  });
+  for (const [id, row] of poolRows) if (!seen.has(id)) { row.remove(); poolRows.delete(id); }
+}
+
+function makePoolRow(e) {
+  const row = $("#poolRowTpl").content.firstElementChild.cloneNode(true);
+  const dl = $("datalist", row); dl.id = "models-" + e.id; $(".model-input", row).setAttribute("list", dl.id);
+  const patch = (body, okMsg) => api("PATCH", `/api/ai/pool/${e.id}`, body)
+    .then(d => { renderPool(d); if (okMsg) toast(okMsg, "ok"); refresh(); }).catch(err => { fail(err); loadPool(); });
+  $(".enabled", row).onchange = (ev) => patch({ enabled: ev.target.checked }, ev.target.checked ? "Key activada." : "Key desactivada.");
+  $(".make-primary", row).onclick = () => patch({ primary: true, enabled: true }, "Ahora es la key principal.");
+  const input = $(".model-input", row);
+  input.onfocus = async () => {
+    if (dl.children.length) return;
+    try {
+      const r = await api("GET", `/api/ai/pool/${e.id}/models`);
+      dl.replaceChildren(...r.models.map(m => { const o = el("option"); o.value = m; return o; }));
+    } catch (err) { /* sin lista: se puede escribir el modelo a mano */ }
+  };
+  input.onchange = () => { if (input.value.trim()) patch({ model: input.value.trim() }, "Modelo guardado."); };
+  $(".del", row).onclick = async () => {
+    const name = row.dataset.name;
+    if (!confirm(`¿Quitar «${name}» del pool? La key se borra de este PC.`)) return;
+    try { renderPool(await api("DELETE", `/api/ai/pool/${e.id}`)); toast("Key quitada del pool.", "ok"); refresh(); } catch (err) { fail(err); }
+  };
+  poolRows.set(e.id, row);
+  return row;
+}
+
+function fillPoolRow(row, e) {
+  const name = e.label || e.provider_label;
+  row.dataset.name = name;
+  row.classList.toggle("disabled", !e.enabled);
+  row.classList.toggle("is-current", e.current && poolData.auto);
+  $(".tile", row).classList.toggle("off", !e.enabled);
+  $(".pool-name", row).textContent = name;
+  $(".primary-chip", row).classList.toggle("hidden", !e.primary);
+  $(".primary-chip", row).className = "chip accent primary-chip" + (e.primary ? "" : " hidden");
+  $(".now-chip", row).classList.toggle("hidden", !(e.current && e.enabled && e.health.uses));
+  const h = e.health, [txt, cls] = STATE_CHIP[h.state] || ["", ""];
+  const chip = $(".state-chip", row);
+  chip.className = "chip state-chip " + cls;
+  chip.textContent = !e.enabled ? "Desactivada" : h.state === "cooldown" ? `${txt} ${h.cooldown_left} s` : txt;
+  $(".pool-key", row).textContent = e.key;
+  $(".pool-meta", row).textContent = `${e.label ? e.provider_label + " · " : ""}${h.uses} usos · ${h.failures} fallos`;
+  $(".pool-err", row).textContent = h.last_error && e.enabled ? h.last_error : "";
+  const input = $(".model-input", row);
+  if (document.activeElement !== input) input.value = e.model;
+  input.placeholder = "Modelo por defecto";
+  $(".enabled", row).checked = e.enabled;
+  $(".make-primary", row).classList.toggle("hidden", e.primary);
+}
+
+$("#poolAuto").onchange = async (ev) => {
+  try {
+    renderPool(await api("PUT", "/api/ai/pool/settings", { auto: ev.target.checked }));
+    toast(ev.target.checked ? "Pool automático activado." : "Pool automático desactivado.", "ok"); refresh();
+  } catch (e) { fail(e); loadPool(); }
+};
+
+let addTimer = null, addBusy = false, lastTried = "";
+async function addToPool(auto) {
+  const f = $("#poolAdd"), out = $(".detect", f);
+  const key = f.api_key.value.trim(), provider = f.provider.value;
+  const p = setupInfo?.providers.find(x => x.name === provider) || {};
+  if (!key && !p.local) { if (!auto) { out.className = "detect wide err-text"; out.textContent = "Pega una API key."; } return; }
+  if (addBusy || (auto && key === lastTried)) return;
+  addBusy = true; lastTried = key;
   out.className = "detect wide muted"; out.textContent = "Comprobando la key...";
   try {
-    const r = await api("POST", "/api/setup/detect", body);
-    if (seq !== detectSeq) return;
-    f.provider.value = r.provider; syncAiForm();
-    $("#modelList").replaceChildren(...r.models.map(m => { const o = el("option"); o.value = m; return o; }));
-    f.model.value = r.model;
+    const r = await api("POST", "/api/ai/pool", { api_key: key, provider, base_url: f.base_url.value, label: f.label.value });
+    renderPool(r);
     out.className = "detect wide ok-text";
-    out.textContent = `${r.label} detectado · ${r.models.length} modelos · elegido: ${r.model}. Puedes cambiarlo.`;
-    if (autosave) await saveAI(f, true);
+    out.textContent = `${r.provider_label} añadida al pool · modelo: ${r.model}.`;
+    toast(`API añadida: ${r.provider_label} · ${r.model}`, "ok");
+    f.api_key.value = ""; f.label.value = ""; lastTried = "";
+    refresh();
   } catch (e) {
-    if (seq !== detectSeq) return;
     out.className = "detect wide err-text"; out.textContent = e.message;
-  }
+    if (e.status === 409) toast(e.message, "err");
+  } finally { addBusy = false; }
 }
-
-function scheduleDetect(delay) {
-  clearTimeout(detectTimer);
-  const key = $("#aiForm").api_key.value.trim();
-  if (key.length >= 20) detectTimer = setTimeout(() => detectAI({ api_key: key }, true), delay);
+function scheduleAdd(delay) {
+  clearTimeout(addTimer);
+  if ($("#poolAdd").api_key.value.trim().length >= 20) addTimer = setTimeout(() => addToPool(true), delay);
 }
-for (const evName of ["input", "change"]) $("#aiForm").api_key.addEventListener(evName, () => scheduleDetect(500));
-$("#aiForm").api_key.addEventListener("paste", () => setTimeout(() => scheduleDetect(50), 0));
-$("#detectBtn").onclick = () => {
-  const f = $("#aiForm"), key = f.api_key.value.trim();
-  if (key) return detectAI({ api_key: key }, true);
-  detectAI({ api_key: "", provider: f.provider.value, base_url: f.base_url.value }, false);
-};
+$("#poolAdd").api_key.addEventListener("input", () => scheduleAdd(700));
+$("#poolAdd").api_key.addEventListener("paste", () => setTimeout(() => scheduleAdd(50), 0));
+$("#poolAdd").onsubmit = (ev) => { ev.preventDefault(); clearTimeout(addTimer); lastTried = ""; addToPool(false); };
 
-$("#aiForm").onchange = (ev) => {
-  if (!["provider", "transcriber"].includes(ev.target.name)) return;
-  syncAiForm();
-  if (ev.target.name !== "provider") return;
-  const f = ev.target.form, p = setupInfo.providers.find(x => x.name === f.provider.value) || {};
-  const key = f.api_key.value.trim();
-  if (p.local || key || (setupInfo.ai.has_key && setupInfo.ai.provider === f.provider.value))
-    detectAI({ api_key: key, provider: f.provider.value, base_url: f.base_url.value }, false);
-};
-
-async function saveAI(form, auto) {
-  const saved = $("#aiForm .saved");
+$("#audioForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const f = ev.target, saved = $(".saved", f);
   try {
-    const r = await api("PUT", "/api/setup/ai", readForm(form));
-    flash(saved, `${auto ? "Guardado automáticamente" : "Guardado"}: ${r.provider} · ${r.model}`);
-    toast(`IA lista: ${r.provider} · ${r.model}`, "ok");
-    form.api_key.value = ""; form.transcribe_api_key.value = "";
-    await loadSetup(); refresh();
+    const r = await api("PUT", "/api/setup/transcriber", { transcriber: f.transcriber.value, transcribe_api_key: f.transcribe_api_key.value });
+    f.transcribe_api_key.value = "";
+    flash(saved, r.warning || "Guardado.");
+    refresh();
   } catch (e) { flash(saved, "Error: " + e.message); }
-}
-$("#aiForm").onsubmit = (ev) => { ev.preventDefault(); saveAI(ev.target, false); };
+};
 
 // ---------------- sincronización ----------------
 function renderSync(g) {
@@ -479,7 +549,9 @@ function render(data) {
   $("#stepAI").classList.toggle("done", st.ai_ready);
   $("#stepKick").classList.toggle("done", data.accounts.length > 0);
   $("#aiDot").classList.toggle("hidden", st.ai_ready);
-  $("#aiChip").textContent = st.ai_ready ? `${data.provider} · ${data.model}` : "IA sin configurar";
+  const keys = data.pool && data.pool.size > 1 ? ` · ${data.pool.size} keys${data.pool.auto ? "" : " (solo principal)"}` : "";
+  $("#aiChip").textContent = st.ai_ready ? `${data.provider} · ${data.model}${keys}` : "IA sin configurar";
+  if (view === "ai" && setupInfo) loadPool();
   $("#aiChip").className = "chip mono" + (st.ai_ready ? "" : " warn");
   $("#spend").textContent = `Hoy $${data.cost_today_total.toFixed(3)} / $${data.global_daily_budget_usd}`;
   $("#panicBanner").classList.toggle("hidden", !data.panic);

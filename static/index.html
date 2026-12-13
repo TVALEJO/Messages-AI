@@ -60,7 +60,7 @@
       </button>
 
       <div class="nav-label">Configuración</div>
-      <button class="nav-item" data-view="ai"><span class="tile t26"><svg><use href="#i-spark"/></svg></span><span class="nav-text">Inteligencia artificial</span><span class="nav-dot warn hidden" id="aiDot"></span></button>
+      <button class="nav-item" data-view="ai"><span class="tile t26"><svg><use href="#i-spark"/></svg></span><span class="nav-text">APIs de IA</span><span class="nav-dot warn hidden" id="aiDot"></span></button>
       <button class="nav-item hidden" data-view="sync" id="navSync"><span class="tile t26"><svg><use href="#i-cloud"/></svg></span><span class="nav-text">Sincronización</span></button>
       <button class="nav-item" data-view="settings"><span class="tile t26"><svg><use href="#i-sliders"/></svg></span><span class="nav-text">Ajustes</span><span class="nav-dot accent hidden" id="updDot"></span></button>
     </nav>
@@ -105,7 +105,7 @@
         </li>
         <li class="card step" id="stepAI">
           <span class="tile t40"><svg><use href="#i-spark"/></svg></span>
-          <div class="step-body"><h3>Pega tu API key</h3><p class="muted">Detecto el proveedor y elijo el modelo por ti.</p></div>
+          <div class="step-body"><h3>Pega tu API key</h3><p class="muted">Detecto el proveedor y elijo el modelo. Puedes añadir varias.</p></div>
           <button class="btn primary" data-go="ai">Elegir IA</button>
         </li>
         <li class="card step hidden" id="stepSync">
@@ -122,18 +122,32 @@
     <!-- Inteligencia artificial -->
     <section class="view hidden" id="view-ai">
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-spark"/></svg></span><div><h2>Inteligencia artificial</h2><p class="muted" id="aiCurrent"></p></div></div>
-        <form id="aiForm" class="form">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-plus"/></svg></span><div><h2>Añadir API</h2><p class="muted">Pega la key: detecto el proveedor, elijo el modelo y la añado al pool.</p></div></div>
+        <form id="poolAdd" class="form">
           <label class="wide">API key
             <span class="input-row"><input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu key de Claude, OpenAI, Gemini, Groq, OpenRouter...">
-            <button type="button" class="btn" id="detectBtn"><svg class="ic"><use href="#i-key"/></svg>Detectar</button></span>
+            <button type="submit" class="btn primary"><svg class="ic"><use href="#i-plus"/></svg>Añadir</button></span>
           </label>
           <p class="detect wide" aria-live="polite"></p>
-          <label>Proveedor<select name="provider"></select></label>
-          <label>Modelo<input name="model" list="modelList" autocomplete="off" placeholder="Se rellena solo"><datalist id="modelList"></datalist></label>
-          <label class="baseurl hidden wide">URL base<input name="base_url" placeholder="https://.../v1"></label>
-          <label>Audio del directo<select name="transcriber"></select></label>
-          <label class="tkey hidden">API key de transcripción<input name="transcribe_api_key" type="password" autocomplete="off" placeholder="Vacío: la misma de arriba"></label>
+          <label>Nombre (opcional)<input name="label" maxlength="60" placeholder="Por ejemplo: Groq personal"></label>
+          <label>Proveedor<select name="provider"><option value="">Detectar por la key</option></select></label>
+          <label class="baseurl hidden wide">URL base<input name="base_url" placeholder="http://localhost:11434/v1"></label>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-key"/></svg></span><div><h2>Pool de APIs</h2><p class="muted" id="poolSummary"></p></div>
+          <label class="switch top-switch"><input type="checkbox" id="poolAuto"><span class="track"></span>Pool automático</label>
+        </div>
+        <p class="muted small pool-help" id="poolHelp"></p>
+        <div class="pool-list" id="poolList"></div>
+      </div>
+
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-wave"/></svg></span><div><h2>Audio del directo</h2><p class="muted">Cómo se transcribe lo que se oye en el stream.</p></div></div>
+        <form id="audioForm" class="form">
+          <label>Transcripción<select name="transcriber"></select></label>
+          <label class="tkey hidden">API key de transcripción<input name="transcribe_api_key" type="password" autocomplete="off" placeholder="Vacío: la del pool del mismo proveedor"></label>
           <div class="wide row"><button class="btn primary" type="submit"><svg class="ic"><use href="#i-check"/></svg>Guardar</button><span class="saved muted"></span></div>
         </form>
       </div>
@@ -188,6 +202,23 @@
 </div>
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
+
+<template id="poolRowTpl">
+  <div class="pool-row">
+    <span class="tile t40"><svg><use href="#i-key"/></svg></span>
+    <div class="pool-info">
+      <div class="who-line"><span class="pool-name"></span><span class="chip primary-chip hidden">Principal</span><span class="chip now-chip hidden">En uso</span><span class="chip state-chip"></span></div>
+      <div class="pool-sub"><span class="mono pool-key"></span><span class="pool-meta muted small"></span></div>
+      <p class="pool-err small err-text"></p>
+    </div>
+    <label class="pool-model">Modelo<input class="model-input" autocomplete="off" spellcheck="false"><datalist></datalist></label>
+    <div class="pool-actions">
+      <label class="switch" title="Activar o desactivar esta key"><input type="checkbox" class="enabled"><span class="track"></span></label>
+      <button class="btn small make-primary" type="button">Hacer principal</button>
+      <button class="btn icon ghost danger-text del" type="button" title="Quitar del pool" aria-label="Quitar del pool"><svg class="ic"><use href="#i-trash"/></svg></button>
+    </div>
+  </div>
+</template>
 
 <template id="accNavTpl">
   <button class="nav-item acc">
