@@ -5,6 +5,7 @@ import asyncio
 import logging
 import os
 import secrets
+import sys
 import webbrowser
 from contextlib import asynccontextmanager
 from html import escape
@@ -14,7 +15,9 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ValidationError
+from typing import Literal
+
+from pydantic import BaseModel, Field, ValidationError
 
 from .ai import detect as ai_detect
 from .ai.providers import build_provider
@@ -32,7 +35,8 @@ from .logging_setup import setup_logging
 from .media.transcribe import build_transcriber
 from .models import SessionConfig
 from .pipeline.manager import AppContext, SessionManager
-from .updates import UpdateChecker
+from .config import BASE_DIR, FROZEN
+from .updates import Updater, UpdateError, install_kind, write_health
 from .version import __version__
 
 log = logging.getLogger("kickcomment")
@@ -45,6 +49,16 @@ class ApproveBody(BaseModel):
 
 class LabelBody(BaseModel):
     label: str
+
+
+class ApplyBody(BaseModel):
+    stop_sessions: bool = False
+
+
+class UpdateSettingsBody(BaseModel):
+    mode: Literal["auto", "ask", "off"] = "ask"
+    beta: bool = False
+    interval_hours: float = Field(default=6.0, ge=1, le=168)
 
 
 class DetectBody(BaseModel):
@@ -105,9 +119,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sync_task = asyncio.create_task(gsync.loop()) if gsync.available else None
         if gsync.linked:
             kick_sync()
-        updater = UpdateChecker(s.update_repo, s.data_dir / "update_check.json", enabled=s.update_check)
+        updater = Updater(s.update_repo, s.data_dir, BASE_DIR, kind=install_kind(FROZEN, BASE_DIR),
+                          token=s.update_github_token.get_secret_value(), mode=s.update_mode,
+                          beta=s.update_beta, interval_hours=s.update_interval_hours, enabled=s.update_check)
         state["updater"] = updater
-        update_task = asyncio.create_task(updater.check(http)) if s.update_check else None
+        if updater.last_result:
+            log.info("Resultado de la última actualización: %s", updater.last_result)
+        update_task = asyncio.create_task(updater.loop(http, busy=sessions_busy, apply_now=apply_update)) \
+            if s.update_check else None
+        write_health(s.data_dir)  # el ayudante de actualización espera esta señal
         log.info("Messages AI %s listo en http://localhost:%s  (IA: %s · %s, transcripción: %s)",
                  __version__, s.port, getattr(provider, "label", s.ai_provider),
                  provider.model if provider else "sin configurar", s.transcriber)
@@ -154,6 +174,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except Exception:  # noqa: BLE001 - queda en g.last_error y se reintenta solo
                     pass
             asyncio.get_running_loop().create_task(_run())
+
+    def sessions_busy() -> bool:
+        m: SessionManager | None = state.get("mgr")
+        return bool(m and any(r.running for r in m.runners.values()))
+
+    def relaunch_cmd() -> list[str]:
+        return [sys.executable] if FROZEN else [sys.executable, str(BASE_DIR / "run.py")]
+
+    def apply_update() -> None:
+        """Lanza el ayudante y cierra la app para que pueda sustituir los archivos."""
+        upd: Updater = state["updater"]
+        plan = upd.plan(os.getpid(), relaunch_cmd())
+        if upd.kind == "git":
+            plan.update(upd.git_pull())
+            if plan["old_sha"] == plan["new_sha"]:
+                raise UpdateError("Ya tienes la última versión del repositorio")
+        upd.start_helper(plan)
+        request_exit()
 
     def reload_ai() -> None:
         cur: Settings = state["ctx"].settings
@@ -277,7 +315,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def status():
         snap = mgr().snapshot()
         snap["version"] = __version__
-        snap["update"] = state["updater"].info.public() if s.update_check else None
+        snap["update"] = state["updater"].public() if s.update_check else None
         snap["setup"] = setup_state()
         snap["google"] = state["gsync"].public()
         return snap
@@ -359,12 +397,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         log.info("IA configurada desde el panel: %s · %s", getattr(provider, "label", new.ai_provider), provider.model)
         return {"ok": True, "provider": getattr(provider, "label", new.ai_provider), "model": provider.model}
 
+    def updater() -> Updater:
+        if not s.update_check:
+            raise HTTPException(400, "Las actualizaciones están desactivadas (UPDATE_CHECK=false)")
+        return state["updater"]
+
     @app.post("/api/update/check")
     async def update_check():
-        if not s.update_check:
-            raise HTTPException(400, "El aviso de actualizaciones está desactivado (UPDATE_CHECK=false)")
-        info = await state["updater"].check(ctx().http, force=True)
-        return info.public()
+        """Botón «Buscar actualizaciones»: consulta ahora aunque el modo sea Desactivado."""
+        return await updater().check(ctx().http, force=True)
+
+    @app.post("/api/update/download")
+    async def update_download():
+        upd = updater()
+        try:
+            if upd.kind == "git":
+                raise UpdateError("Esta copia es un clon de git: pulsa «Actualizar ahora» para hacer git pull")
+            if not upd.available:
+                raise UpdateError("No hay ninguna versión nueva")
+        except UpdateError as exc:
+            raise HTTPException(400, str(exc))
+        asyncio.get_running_loop().create_task(upd.download(ctx().http))  # el progreso se ve en /api/status
+        return {"ok": True}
+
+    @app.post("/api/update/apply")
+    async def update_apply(body: ApplyBody | None = None):
+        upd = updater()
+        if not upd.available:
+            raise HTTPException(400, "No hay ninguna versión nueva")
+        if upd.kind != "git" and upd.phase != "ready":
+            raise HTTPException(400, "Primero hay que descargar la actualización")
+        if sessions_busy():
+            if not (body and body.stop_sessions):
+                raise HTTPException(409, "Hay sesiones activas. Detenlas o confirma para detenerlas y actualizar.")
+            await mgr().stop_all()
+        try:
+            apply_update()
+        except UpdateError as exc:
+            raise HTTPException(400, str(exc))
+        return {"ok": True}
+
+    @app.put("/api/settings/update")
+    async def put_update_settings(body: UpdateSettingsBody):
+        upd = updater()
+        cur: Settings = ctx().settings
+        values = {"update_mode": body.mode, "update_beta": body.beta, "update_interval_hours": body.interval_hours}
+        user_settings.save(cur.data_dir, cur.token_encryption_key.get_secret_value(), values)
+        upd.configure(body.mode, body.beta, body.interval_hours)
+        kick_sync()
+        return upd.public()
 
     @app.put("/api/accounts/{account_id}/config")
     async def put_config(account_id: int, request: Request):
@@ -491,7 +572,19 @@ def _page(title: str, body: str, ok: bool = False, home: str = "/") -> str:
             f"<p><a style='color:#53fc18' href='{escape(home)}'>Volver al panel</a></p>")
 
 
+_server: uvicorn.Server | None = None
+
+
+def request_exit() -> None:
+    """Cierra el servidor con orden (lo usa la actualización)."""
+    if _server is not None:
+        _server.should_exit = True
+    else:
+        log.info("Cierre solicitado (sin servidor en marcha)")
+
+
 def run() -> None:
+    global _server
     s = get_settings()
     setup_logging(s.log_level, s.data_dir)
     if s.host not in ("127.0.0.1", "localhost"):
@@ -501,7 +594,8 @@ def run() -> None:
             webbrowser.open(f"http://localhost:{s.port}/")
         except Exception:  # noqa: BLE001
             pass
-    uvicorn.run(create_app(s), host=s.host, port=s.port, log_level="warning")
+    _server = uvicorn.Server(uvicorn.Config(create_app(s), host=s.host, port=s.port, log_level="warning"))
+    _server.run()
 
 
 if __name__ == "__main__":
