@@ -71,7 +71,7 @@ kickcomment/
 │   │   └── manager.py       # sesiones paralelas, pánico, snapshot para la UI
 │   └── main.py              # FastAPI: OAuth, API REST, seguridad localhost
 ├── static/                  # index.html, app.js, style.css
-├── tests/                   # 46 pruebas (pytest + respx, sin red)
+├── tests/                   # 50 pruebas (pytest + respx, sin red)
 ├── scripts/
 │   ├── gen_key.py           # genera TOKEN_ENCRYPTION_KEY
 │   └── build_exe.py         # construye dist/MessagesAI.exe (PyInstaller)
@@ -154,6 +154,20 @@ Se abre `http://localhost:8421`. Después:
 3. **Activar**. El primer ciclo tarda unos 8 s más la captura. Después la sesión espera un intervalo aleatorio entre el mínimo y el máximo.
 4. Con «Aprobar cada mensaje» activado verás el frame y el comentario propuesto. Puedes **editarlo**, **enviarlo** o **descartarlo**. Si no lo apruebas en 3 minutos caduca, porque ya no sería en tiempo real.
 5. **PÁNICO** (o `Ctrl+Shift+X`) detiene todas las sesiones al instante. No se puede reactivar nada hasta pulsar «Desactivar pánico».
+
+## Actualizaciones
+
+Al arrancar, Messages AI consulta la última versión publicada en GitHub con el endpoint [Get the latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release), que no tiene en cuenta borradores ni versiones preliminares. Si hay una más nueva, el panel muestra un aviso con el enlace de descarga.
+
+- Consulta **como mucho una vez al día** y reutiliza el `ETag` con `If-None-Match`, siguiendo las [buenas prácticas de la API](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). Si nada ha cambiado, GitHub responde `304`, que no gasta cuota.
+- **Solo avisa**: no descarga ni instala nada. Si no hay internet, no pasa nada.
+- Para desactivarlo pon `UPDATE_CHECK=false` en `.env`. Si publicas tu propio fork, cambia `UPDATE_REPO=usuario/repo`.
+
+**Publicar una versión nueva** (para mantenedores):
+1. Sube `__version__` en `app/version.py`, por ejemplo `1.2.0`.
+2. Ejecuta `python -m pytest -q` y `python -m scripts.build_exe`.
+3. Haz commit y push, y crea la Release con la etiqueta `v1.2.0` adjuntando `dist/MessagesAI.exe`:
+   `gh release create v1.2.0 dist/MessagesAI.exe --title "Messages AI v1.2.0" --notes "..."`
 
 ## Pruebas
 

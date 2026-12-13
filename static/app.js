@@ -91,10 +91,29 @@ function renderPending(a, el) {
   }
 }
 
+function renderUpdate(u) {
+  const box = $("#updateBanner");
+  const show = !!(u && u.available && localStorage.getItem("dismissedUpdate") !== u.latest);
+  box.classList.toggle("hidden", !show);
+  if (!show || box.dataset.latest === u.latest) return;
+  box.dataset.latest = u.latest;
+  box.replaceChildren();
+  const txt = document.createElement("span");
+  txt.textContent = `Hay una versión nueva de Messages AI: ${u.latest} (tienes v${u.current}). `;
+  const link = document.createElement("a");
+  link.className = "btn"; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Descargar";
+  if (/^https:\/\/github\.com\//.test(u.url)) link.href = u.url; // solo enlaces a GitHub
+  const close = document.createElement("button");
+  close.className = "btn ghost"; close.textContent = "Ocultar";
+  close.onclick = () => { localStorage.setItem("dismissedUpdate", u.latest); box.classList.add("hidden"); };
+  box.append(txt, link, document.createTextNode(" "), close);
+}
+
 function render(data) {
   $("#panicBanner").classList.toggle("hidden", !data.panic);
+  renderUpdate(data.update);
   $("#globals").textContent =
-    `IA: ${data.provider} · ${data.model} · Transcripción: ${data.transcriber} · Gasto hoy: $${data.cost_today_total.toFixed(3)} / $${data.global_daily_budget_usd} · ` +
+    `v${data.version} · IA: ${data.provider} · ${data.model} · Transcripción: ${data.transcriber} · Gasto hoy: $${data.cost_today_total.toFixed(3)} / $${data.global_daily_budget_usd} · ` +
     `Intervalo mínimo global: ${data.min_interval_floor}s · Tope: ${data.max_per_hour_cap}/h`;
   const main = $("#accounts");
   if (!data.accounts.length) {

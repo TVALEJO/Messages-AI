@@ -109,7 +109,8 @@ def selftest() -> int:
     check("ffmpeg (externo)", lambda: shutil.which("ffmpeg") or (_ for _ in ()).throw(FileNotFoundError(
         "no está en el PATH: winget install Gyan.FFmpeg, o copia ffmpeg.exe junto a MessagesAI.exe")))
 
-    print(f"Messages AI · autodiagnóstico (empaquetado={FROZEN}, carpeta={BASE_DIR})")
+    from app.version import __version__
+    print(f"Messages AI v{__version__} · autodiagnóstico (empaquetado={FROZEN}, carpeta={BASE_DIR})")
     for name, ok, detail in checks:
         print(f"  [{'OK ' if ok else 'ERR'}] {name}: {detail}")
     required_ok = all(ok for name, ok, _ in checks if not name.startswith("ffmpeg"))

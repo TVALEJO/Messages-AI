@@ -1,6 +1,7 @@
 """Servidor FastAPI local: OAuth callback, API REST y la interfaz web."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import secrets
@@ -25,6 +26,8 @@ from .logging_setup import setup_logging
 from .media.transcribe import build_transcriber
 from .models import SessionConfig
 from .pipeline.manager import AppContext, SessionManager
+from .updates import UpdateChecker
+from .version import __version__
 
 log = logging.getLogger("kickcomment")
 STATIC_DIR = RESOURCE_DIR / "static"
@@ -50,7 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.error("Faltan variables en .env: %s", ", ".join(missing))
             raise SystemExit(f"Configura .env (faltan: {', '.join(missing)}). Ver README.")
         db = Database(s.db_path)
-        http = httpx.AsyncClient(headers={"User-Agent": "kickcomment-local/1.0"})
+        http = httpx.AsyncClient(headers={"User-Agent": f"messages-ai/{__version__}"})
         cipher = TokenCipher(s.token_encryption_key.get_secret_value())
         tokens = TokenManager(s, db, cipher, http)
         ctx = AppContext(
@@ -58,9 +61,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transcriber=build_transcriber(s), provider=build_provider(s),
         )
         state["ctx"], state["mgr"], state["cipher"] = ctx, SessionManager(ctx), cipher
-        log.info("Listo en http://localhost:%s  (IA: %s · %s, transcripción: %s)",
-                 s.port, getattr(ctx.provider, "label", s.ai_provider), ctx.provider.model, s.transcriber)
+        updater = UpdateChecker(s.update_repo, s.data_dir / "update_check.json", enabled=s.update_check)
+        state["updater"] = updater
+        update_task = asyncio.create_task(updater.check(http)) if s.update_check else None
+        log.info("Messages AI %s listo en http://localhost:%s  (IA: %s · %s, transcripción: %s)",
+                 __version__, s.port, getattr(ctx.provider, "label", s.ai_provider), ctx.provider.model,
+                 s.transcriber)
         yield
+        if update_task and not update_task.done():
+            update_task.cancel()
         await state["mgr"].stop_all()
         await http.aclose()
         db.close()
@@ -142,7 +151,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------------- API ----------------
     @app.get("/api/status")
     async def status():
-        return mgr().snapshot()
+        snap = mgr().snapshot()
+        snap["version"] = __version__
+        snap["update"] = state["updater"].info.public() if s.update_check else None
+        return snap
+
+    @app.post("/api/update/check")
+    async def update_check():
+        if not s.update_check:
+            raise HTTPException(400, "El aviso de actualizaciones está desactivado (UPDATE_CHECK=false)")
+        info = await state["updater"].check(ctx().http, force=True)
+        return info.public()
 
     @app.put("/api/accounts/{account_id}/config")
     async def put_config(account_id: int, request: Request):
