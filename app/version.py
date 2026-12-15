@@ -1,2 +1,2 @@
 """Versión de Messages AI. Súbela antes de publicar una Release (tag vX.Y.Z)."""
-__version__ = "1.6.1"
+__version__ = "1.6.2"

@@ -297,3 +297,37 @@ def test_comments_are_short_and_do_not_read_the_screen():
     for good in ("uy qué golazo", "jajaja severo parce", "vamos con toda"):
         assert reject_reason(good) is None
     assert "palabras" in user_text("hola", [], "", "")
+
+
+def test_two_accounts_in_one_channel_do_not_repeat_each_other(settings):
+    kick = FakeKick()
+    prov = FakeProvider([_json("uy qué golazo"), _json("uy que golazo"), _json("vamos con toda parce")])
+    ctx, a = _ctx(settings, prov, kick)
+    b = ctx.db.upsert_account(2, "amigo", b"x")
+    ra, rb = _runner(ctx, a, require_approval=False), _runner(ctx, b, require_approval=False)
+
+    async def go():
+        await ra._cycle()
+        await rb._cycle()
+        await rb._cycle()
+
+    asyncio.run(go())
+    assert [(x, t) for x, _, t in kick.sent] == [(a, "uy qué golazo"), (b, "vamos con toda parce")]
+    assert "uy qué golazo" in prov.calls[1][1]       # la segunda cuenta sabe lo que dijo la primera
+
+
+def test_same_channel_can_be_allowed(settings):
+    s = settings.model_copy(update={"allow_multiple_accounts_same_channel": True})
+    ctx, a = _ctx(s, FakeProvider([]), FakeKick())
+    b = ctx.db.upsert_account(2, "amigo", b"x")
+    for i in (a, b):
+        ctx.db.save_config(i, SessionConfig(channel_slug="mismo"))
+    mgr = SessionManager(ctx)
+
+    async def go():
+        await mgr.start(a)
+        await mgr.start(b)
+        assert mgr.runners[a].running and mgr.runners[b].running
+        await mgr.stop_all()
+
+    asyncio.run(go())
