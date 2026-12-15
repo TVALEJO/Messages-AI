@@ -125,6 +125,9 @@ class SessionRunner:
         self.status.state = "paused"
         self.status.detail = "En pausa"
 
+    def wake(self) -> None:
+        self._wake.set()
+
     def resume(self) -> None:
         self._resume.set()
         self._wake.set()
@@ -157,6 +160,11 @@ class SessionRunner:
             )
             first = False
             self.status.detail = f"Esperando {int(delay)} s"
+            full = self.limiter.wait()
+            if full:  # se dice en el panel: si no, parece que la cuenta se quedó parada
+                delay = max(delay, full + 1)
+                self._skip(f"Límite de {self.limiter.max_per_hour} mensajes por hora alcanzado; "
+                           f"sigue a las {time.strftime('%H:%M', time.localtime(time.time() + delay))}")
             await self._sleep(delay)
             if not self._resume.is_set() or self.ctx.panic:
                 continue
