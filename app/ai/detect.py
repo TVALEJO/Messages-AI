@@ -51,6 +51,7 @@ class ModelInfo:
     created: int = 0
     vision: bool | None = None          # None = el proveedor no lo indica
     price_in: float | None = None       # USD por token de entrada, si el proveedor lo indica
+    image_out: bool = False             # genera imágenes: no sirve para comentar
 
 
 @dataclass
@@ -110,6 +111,7 @@ async def list_models(http: httpx.AsyncClient, provider: str, key: str, base_url
             created=int(m.get("created") or 0),
             vision=("image" in mods) if isinstance(mods, list) else None,
             price_in=float(price) if price not in (None, "") else None,
+            image_out="image" in (arch.get("output_modalities") or []),
         ))
     if not out:
         raise KeyRejected(f"{provider}: no hay modelos disponibles")
@@ -130,16 +132,17 @@ async def _anthropic_models(key: str) -> list[ModelInfo]:
 
 # ----------------------------------------------------------------------- elegir modelo
 _NOT_CHAT = re.compile(
-    r"embed|whisper|tts|audio|transcri|speech|dall-e|image-gen|imagen|moderation|guard|realtime|"
+    r"embed|whisper|tts|audio|transcri|speech|dall-e|image|banana|:batch|moderation|guard|realtime|"
     r"rerank|davinci|babbage|instruct|veo|aqa|search|computer-use|ocr|codestral|sora|lyria|robotics",
     re.I,
 )
-_FAST = ("flash", "mini", "haiku", "small", "lite", "fast", "scout", "turbo")
+# «mini» como palabra propia: si no, también coincide con «gemini»
+_FAST = re.compile(r"flash|(?<!ge)mini|haiku|small|lite|fast|scout|turbo", re.I)
 _UNSTABLE = re.compile(r"preview|exp|beta|alpha|test", re.I)
 
 
 def chat_models(models: list[ModelInfo]) -> list[ModelInfo]:
-    return [m for m in models if not _NOT_CHAT.search(m.id)] or models
+    return [m for m in models if not m.image_out and not _NOT_CHAT.search(m.id)] or models
 
 
 def choose(provider: str, models: list[ModelInfo]) -> str:
@@ -157,7 +160,7 @@ def choose(provider: str, models: list[ModelInfo]) -> str:
 
     def score(m: ModelInfo) -> tuple:
         name = m.id.lower()
-        fast = any(h in name for h in _FAST)
+        fast = bool(_FAST.search(name))
         stable = not _UNSTABLE.search(name)
         cheap = -(m.price_in if m.price_in is not None else 0.0)
         return (fast, stable, m.created, cheap, -len(name))
