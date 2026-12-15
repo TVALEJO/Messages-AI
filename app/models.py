@@ -26,7 +26,7 @@ class SessionConfig(BaseModel):
     game: str = Field(default="", max_length=80)
     max_per_hour: int = Field(default=12, ge=1, le=120)
     daily_budget_usd: float = Field(default=1.0, ge=0, le=100)
-    require_approval: bool = True  # modo revisión: tú apruebas cada mensaje
+    require_approval: bool = False  # True = modo revisión: tú apruebas cada mensaje
     skip_if_not_live: bool = True
 
     @field_validator("channel_slug")

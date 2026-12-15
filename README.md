@@ -103,6 +103,8 @@ No necesitas Python ni editar archivos.
 5. Elige la cuenta en la barra lateral, configura el canal y pulsa **Activar**.
 6. **¿Más cuentas?** Pulsa **Añadir cuenta**: se abre el login de Kick en una ventana privada (Chrome, Edge, Brave o Firefox) para que no se mezcle con la sesión que ya tienes abierta. **No hace falta crear otra app de Kick**: la misma app sirve para todas tus cuentas.
 
+**Seguir, Regalar sub y Regalar Kicks** abren el canal en un navegador propio de cada cuenta (la sesión se guarda en `data/navegador`). La API oficial de Kick no permite hacerlo desde la app: lo confirmas tú en Kick.
+
 **No abre ninguna ventana de consola**: trabaja en segundo plano y con prioridad baja para no molestar al juego. Se cierra en **Ajustes → Cerrar Messages AI**. Los logs están en `data/logs/app.log`.
 
 Notas:
@@ -228,7 +230,7 @@ Cubren PKCE y la URL de autorización, el cifrado, la validación de la config, 
 
 **Prueba manual recomendada** antes de dejarlo en automático:
 1. `streamlink --stream-url https://kick.com/<canal_en_directo> 480p,worst` debe imprimir una URL `https://…m3u8`.
-2. Activa una sesión con «Aprobar cada mensaje» en un canal en directo y revisa la transcripción y los comentarios propuestos durante un rato.
+2. Los mensajes se envían solos por defecto. Para revisarlos antes, activa una sesión con «Aprobar a mano cada mensaje» en un canal en directo y revisa la transcripción y los comentarios propuestos durante un rato.
 
 ## Proveedores de IA
 

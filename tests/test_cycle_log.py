@@ -255,3 +255,34 @@ def test_exit_from_panel(settings, monkeypatch):
         assert c.post("/api/exit", headers={"X-KC": "1"}).json() == {"ok": True}
         time.sleep(0.6)
     assert asked == [1]
+
+
+def test_messages_are_sent_without_manual_approval_by_default():
+    assert SessionConfig().require_approval is False
+
+
+def test_support_buttons_open_the_channel_per_account(settings, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.db import Database
+
+    opened = []
+
+    def fake_open(url, profile):
+        opened.append((url, profile))
+        profile.mkdir(parents=True)
+        return "Chrome"
+
+    monkeypatch.setattr(main, "open_profile", fake_open)
+    h = {"X-KC": "1"}
+    with TestClient(main.create_app(settings), base_url="http://localhost:8421") as c:
+        db = Database(settings.db_path)
+        a = db.upsert_account(1, "uno", b"x")
+        assert c.post(f"/api/accounts/{a}/open-channel", headers=h).status_code == 400   # sin canal
+        db.save_config(a, SessionConfig(channel_slug="las-valijas"))
+        r = c.post(f"/api/accounts/{a}/open-channel", headers=h).json()
+        assert r["opened"] and r["first_time"]
+        assert c.post("/api/accounts/99/open-channel", headers=h).status_code == 404
+        db.close()
+    assert opened == [("https://kick.com/las-valijas", settings.data_dir / "navegador" / str(a))]
