@@ -108,3 +108,11 @@ def test_detect_endpoint(tmp_path):
         assert r.status_code == 200 and r.json()["provider"] == "groq" and r.json()["model"] == "m-instant"
         r = c.post("/api/setup/detect", headers={"X-KC": "1"}, json={"api_key": "xai-bad"})
         assert r.status_code == 400 and "no es válida" in r.json()["detail"]
+
+
+def test_never_picks_image_generators_and_gemini_is_not_mini():
+    M = detect.ModelInfo
+    models = [M("google/gemini-nano-banana-3", 99, True, image_out=True), M("x/otro-dibujante-flash", 98, True, image_out=True),
+              M("google/gemini-9-pro", 97, True), M("google/gemini-3-flash", 10, True), M("google/gemini-3-flash:batch", 11, True)]
+    assert detect.choose("openrouter", models) == "google/gemini-3-flash"
+    assert [m.id for m in detect.chat_models(models)] == ["google/gemini-9-pro", "google/gemini-3-flash"]
