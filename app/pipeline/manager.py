@@ -104,7 +104,10 @@ class SessionManager:
             if r.cfg.channel_slug != cfg.channel_slug:
                 return True
             r.cfg = cfg
+            limited = r.limiter.wait() > 0
             r.limiter.max_per_hour = min(cfg.max_per_hour, self.ctx.settings.max_messages_per_hour_cap)
+            if limited and not r.limiter.wait():
+                r.wake()  # se subió el límite: no hace falta esperar más
         return False
 
     def snapshot(self) -> dict:

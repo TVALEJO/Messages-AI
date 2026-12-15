@@ -331,3 +331,25 @@ def test_same_channel_can_be_allowed(settings):
         await mgr.stop_all()
 
     asyncio.run(go())
+
+
+def test_hourly_limit_tells_when_it_resumes_and_wakes_if_raised(settings, monkeypatch):
+    import time
+
+    ctx, a = _ctx(settings, FakeProvider([_json("vamos con toda")]), FakeKick())
+    ctx.db.save_config(a, SessionConfig(channel_slug="c", max_per_hour=1))
+    ctx.db.log_message(a, "c", "hola a todos", "sent")
+    monkeypatch.setattr(sr, "StreamCapturer", lambda s, slug: FakeCapturer())
+    mgr = SessionManager(ctx)
+
+    async def go():
+        await mgr.start(a)
+        await asyncio.sleep(0.1)
+        st = mgr.runners[a].status
+        assert "sigue a las" in st.detail and st.next_run_at - time.time() > 3000
+        mgr.apply_config(a, SessionConfig(channel_slug="c", max_per_hour=5))
+        await asyncio.sleep(0.2)
+        await mgr.stop_all()
+
+    asyncio.run(go())
+    assert [t for _, _, t in ctx.kick.sent] == ["vamos con toda"]

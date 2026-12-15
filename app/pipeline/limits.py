@@ -35,6 +35,13 @@ class HourlyLimiter:
         self._purge(now)
         return len(self._ts) < self.max_per_hour
 
+    def wait(self, now: float | None = None) -> float:
+        """Segundos hasta que se pueda volver a enviar (0 si ya se puede)."""
+        now = now or time.time()
+        self._purge(now)
+        over = len(self._ts) - self.max_per_hour
+        return max(0.0, self._ts[over] + 3600 - now) if over >= 0 and self._ts else 0.0
+
     def record(self, now: float | None = None) -> None:
         self._ts.append(now or time.time())
 
