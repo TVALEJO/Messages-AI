@@ -137,6 +137,15 @@ La misma app puede correr en un servidor tuyo (Ubuntu o Debian, x86 o ARM, con 2
 2. En [kick.com/settings/developer](https://kick.com/settings/developer) añade `https://TU-DOMINIO/callback` como Redirect URL de esa misma app, sin quitar la de `localhost`.
 3. En la app del PC: **Sincronización**, pega la dirección y pulsa **Vincular**. Se copian las cuentas, las API keys y los ajustes, y las cuentas pasan a comentar desde la web.
 
+### En Railway (gratis y sin tarjeta)
+
+1. En [railway.com](https://railway.com): **New Project** → **Deploy from GitHub repo** → `messages-ai`.
+2. En el servicio: añade un **volumen** montado en `/data`, y en **Settings → Networking** pulsa **Generate Domain**.
+3. En **Variables**: `WEB_OWNER` (tu usuario de Kick), `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET` y `RAILWAY_RUN_UID=0` (para poder escribir en el volumen).
+4. Sigue con los pasos 2 y 3 de arriba: la Redirect URL en Kick y vincular el PC.
+
+La dirección pública se detecta sola. Whisper local no cabe en el plan gratis: para entender el audio añade una API key de Groq, Gemini u OpenAI.
+
 Cómo funciona:
 - **Las cuentas comentan en un solo sitio a la vez**, la web o el PC. Se cambia con un botón desde cualquiera de los dos. Así no se duplican mensajes ni chocan los permisos de Kick, que cambian al renovarse.
 - Los cambios de configuración viajan en los dos sentidos cada pocos segundos. El **cajón de claves** no sale del PC, y el historial de mensajes tampoco se copia.

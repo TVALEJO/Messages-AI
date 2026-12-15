@@ -6,6 +6,7 @@ de cifrado se genera sola en data/secret.key: el usuario normal no toca ningún 
 """
 from __future__ import annotations
 
+import os
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -81,6 +82,7 @@ class Settings(BaseSettings):
     # --- Transcripción ---
     transcriber: TranscriberName = "auto"  # auto = key de Groq/Gemini/OpenAI del pool; si no hay, local
     whisper_local_model: str = "small"  # tiny | base | small | medium | large-v3
+    local_whisper: bool = True  # false = servidor con poca memoria: el audio solo se transcribe por API
     whisper_device: str = "auto"  # auto | cpu | cuda
     transcribe_api_key: SecretStr = SecretStr("")
     transcribe_model: str = Field(default="", validation_alias=AliasChoices(
@@ -132,6 +134,10 @@ class Settings(BaseSettings):
         if not self.google_client_id and kick_builtin.GOOGLE_CLIENT_ID:
             self.google_client_id = kick_builtin.GOOGLE_CLIENT_ID
             self.google_client_secret = SecretStr(kick_builtin.GOOGLE_CLIENT_SECRET)
+        if os.environ.get("RAILWAY_ENVIRONMENT_NAME"):  # Railway: la dirección la pone él y Whisper no cabe
+            self.local_whisper = False
+            if not self.public_url and os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
+                self.public_url = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"]
         if self.public_url:
             from .web import check_public_url
 

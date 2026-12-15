@@ -10,7 +10,6 @@ COPY run.py launcher.py .env.example ./
 RUN useradd --create-home --uid 10001 messages && mkdir /data && chown messages /data
 USER messages
 ENV HOST=0.0.0.0 PORT=8421 DATA_DIR=/data HF_HOME=/data/modelos MESSAGESAI_NO_BROWSER=1 PYTHONUNBUFFERED=1
-VOLUME /data
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8421/healthz', timeout=4)"
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/healthz', timeout=4)"
 CMD ["python", "run.py"]
