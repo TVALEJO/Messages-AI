@@ -44,14 +44,22 @@ def _fresh(tok: dict) -> tuple[int, float]:
     return 0, float(tok.get("expires_at", 0))
 
 
+class Conflict(google.GoogleError):
+    """La otra copia cambió mientras se mezclaba: hay que repetir."""
+
+
 class GoogleSync:
+    STATE_FILE = "google.json"
+    NAME = "Google"
+
     def __init__(self, client_id: str, client_secret: str, redirect_uri: str, data_dir: Path,
                  db: Database, cipher: TokenCipher, encryption_key: str, http: httpx.AsyncClient,
                  on_applied: OnApplied | None = None) -> None:
         self.client_id, self.client_secret, self.redirect_uri = client_id, client_secret, redirect_uri
         self.data_dir, self.db, self.cipher, self.key, self.http = data_dir, db, cipher, encryption_key, http
         self.on_applied = on_applied
-        self.path = data_dir / "google.json"
+        self.apply_config: Callable[[int, SessionConfig], Awaitable[None]] | None = None
+        self.path = data_dir / self.STATE_FILE
         self.state: dict = self._load()
         self.last_error = ""
         self._lock = asyncio.Lock()
@@ -147,7 +155,7 @@ class GoogleSync:
         mine_settings = user_settings.load(self.data_dir, self.key)
         edited_here = not first and self._h(mine_settings) != self.state.get("settings_hash")
         if rs and rs != mine_settings and not edited_here:
-            user_settings.save(self.data_dir, self.key, rs)
+            user_settings.replace(self.data_dir, self.key, rs)
             settings_changed = True
 
         local = {a.kick_user_id: a for a in self.db.list_accounts()}
@@ -172,9 +180,14 @@ class GoogleSync:
                 continue  # editaste su etiqueta/configuración en este PC: gana la tuya
             self.db.set_label(acc_id, ra.get("label", ""))
             try:
-                self.db.save_config(acc_id, SessionConfig.model_validate(ra.get("config") or {}))
+                cfg = SessionConfig.model_validate(ra.get("config") or {})
             except ValueError:
-                pass
+                continue
+            if self.apply_config and uid in local:  # la cuenta puede estar comentando ahora mismo
+                if cfg != self.db.get_config(acc_id):
+                    await self.apply_config(acc_id, cfg)
+            else:
+                self.db.save_config(acc_id, cfg)
 
         removed: list[int] = []
         if not first:
@@ -185,6 +198,16 @@ class GoogleSync:
         if self.on_applied and (settings_changed or removed or remote_ids - set(local)):
             await self.on_applied(settings_changed, removed)
 
+    # ------------------------------------------------------------ transporte (WebSync lo cambia)
+    async def _find(self, token: str) -> dict | None:
+        return await google.find_sync_file(self.http, token)
+
+    async def _download(self, token: str, meta: dict) -> dict:
+        return await google.download(self.http, token, meta["id"])
+
+    async def _upload(self, token: str, snap: dict, meta: dict | None) -> dict:
+        return await google.upload(self.http, token, {**snap, "updated_at": time.time()}, meta["id"] if meta else None)
+
     # ------------------------------------------------------------ sincronizar
     async def sync(self, first: bool = False) -> None:
         if not self.linked:
@@ -192,15 +215,14 @@ class GoogleSync:
         async with self._lock:
             try:
                 token = await self._access()
-                meta = await google.find_sync_file(self.http, token)
+                meta = await self._find(token)
                 if meta and meta.get("modifiedTime") != self.state.get("remote_modified"):
-                    await self._apply(await google.download(self.http, token, meta["id"]), first)
+                    await self._apply(await self._download(token, meta), first)
                     self.state["remote_modified"] = meta.get("modifiedTime")
                 snap = self.snapshot()
                 digest = self._hash(snap)
                 if not meta or digest != self.state.get("pushed_hash"):
-                    res = await google.upload(self.http, token, {**snap, "updated_at": time.time()},
-                                              meta["id"] if meta else None)
+                    res = await self._upload(token, snap, meta)
                     self.state["remote_modified"] = res.get("modifiedTime")
                     self.state["pushed_hash"] = digest
                 self.state["synced_ids"] = [a["kick_user_id"] for a in snap["accounts"]]
@@ -212,7 +234,7 @@ class GoogleSync:
                 self._save()
             except (google.GoogleError, httpx.HTTPError, KeyError, ValueError) as exc:
                 self.last_error = str(exc)[:300]
-                log.warning("Sincronización con Google falló: %s", exc)
+                log.warning("Sincronización con %s falló: %s", self.NAME, exc)
                 raise
 
     async def loop(self, interval: float = 30.0) -> None:

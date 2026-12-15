@@ -29,23 +29,29 @@ def make_pkce_pair() -> tuple[str, str]:
 class PendingLogin:
     verifier: str
     created_at: float = field(default_factory=time.time)
+    meta: dict = field(default_factory=dict)
 
 
 class PendingLogins:
     """Guarda state -> code_verifier en memoria (caduca a los 10 min, un solo uso)."""
 
-    TTL = 600
+    TTL, MAX = 600, 1000
 
     def __init__(self) -> None:
         self._items: dict[str, PendingLogin] = {}
 
-    def add(self, state: str, verifier: str) -> None:
+    def add(self, state: str, verifier: str, **meta) -> None:
         self._purge()
-        self._items[state] = PendingLogin(verifier)
+        while len(self._items) >= self.MAX:  # en la web cualquiera puede abrir la página de entrada
+            del self._items[next(iter(self._items))]
+        self._items[state] = PendingLogin(verifier, meta=meta)
+
+    def take(self, state: str) -> PendingLogin | None:
+        self._purge()
+        return self._items.pop(state, None)
 
     def pop(self, state: str) -> str | None:
-        self._purge()
-        item = self._items.pop(state, None)
+        item = self.take(state)
         return item.verifier if item else None
 
     def _purge(self) -> None:
@@ -54,12 +60,12 @@ class PendingLogins:
             del self._items[k]
 
 
-def build_authorize_url(s: Settings, state: str, challenge: str) -> str:
+def build_authorize_url(s: Settings, state: str, challenge: str, scope: str = "") -> str:
     params = {
         "response_type": "code",
         "client_id": s.kick_client_id,
         "redirect_uri": s.kick_redirect_uri,
-        "scope": s.kick_scopes,
+        "scope": scope or s.kick_scopes,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
         "state": state,

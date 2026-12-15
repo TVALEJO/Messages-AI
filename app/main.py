@@ -4,12 +4,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import secrets
 import shutil
+import socket
 import sys
 import webbrowser
 from contextlib import asynccontextmanager
 from html import escape
+from urllib.parse import urlsplit
 
 import httpx
 import uvicorn
@@ -26,7 +29,10 @@ from .ai import pool as ai_pool
 from .ai.providers import build_provider
 from .browser import open_private, open_profile
 from .cloud import google
-from .cloud.sync import GoogleSync
+from .cloud.sync import FORMAT, GoogleSync, _fresh
+from .cloud.web_sync import WebSync
+from .web import WebState, check_public_url, link_page
+from .web import page as web_page
 from . import lifecycle, user_settings
 from .ai.presets import PRESETS
 from .config import RESOURCE_DIR, Settings, get_settings, load_settings
@@ -44,10 +50,38 @@ from .version import __version__
 
 log = logging.getLogger("kickcomment")
 STATIC_DIR = RESOURCE_DIR / "static"
+# En la web no existen: el cajón de claves no sale del PC y lo demás actúa sobre el propio PC
+PC_ONLY = re.compile(r"^/(google/|sync/callback|api/(exit$|update/|google/|settings/update$|accounts/login-private$|accounts/\d+/vault))")
+PUBLIC = re.compile(r"^/(entrar(/kick)?$|callback$|static/|conectar/|api/sync/token$)")
 
 
 class ApproveBody(BaseModel):
     text: str | None = None
+
+
+class CodeBody(BaseModel):
+    code: str = Field(max_length=200)
+    verifier: str = Field(max_length=200)
+    kick_client_id: str = ""
+
+
+class ApproveLinkBody(BaseModel):
+    challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    name: str = Field(default="PC", max_length=60)
+
+
+class SyncBody(BaseModel):
+    base: str
+    snapshot: dict
+
+
+class PlaceBody(BaseModel):
+    place: Literal["web", "pc"]
+    running: list[int] | None = None
+
+
+class WebLinkBody(BaseModel):
+    url: str = Field(max_length=200)
 
 
 class LabelBody(BaseModel):
@@ -126,6 +160,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or get_settings()
     pending_logins = oauth.PendingLogins()
     state: dict = {}
+    web = WebState(s.data_dir, s.web_owner) if s.web_mode else None
+    moving = asyncio.Lock()  # un solo traspaso PC <-> web a la vez
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -166,6 +202,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sync_task = asyncio.create_task(gsync.loop()) if gsync.available else None
         if gsync.linked:
             kick_sync()
+        gsync.apply_config = apply_config
+        wsync = None
+        if not web:
+            wsync = WebSync(s.data_dir, db, cipher, s.token_encryption_key.get_secret_value(), http,
+                            on_applied=on_cloud_applied, kick_client_id=s.kick_client_id)
+            wsync.apply_config, wsync.on_remote = apply_config, follow_web
+        state["wsync"] = wsync
+        web_task = asyncio.create_task(wsync.loop(15) if wsync else resume_running())
         fix_task = asyncio.create_task(fix_image_models())
         price_task = asyncio.create_task(load_prices())
         updater = Updater(s.update_repo, s.data_dir, BASE_DIR, kind=install_kind(FROZEN, BASE_DIR),
@@ -181,7 +225,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                  __version__, s.port, getattr(provider, "label", s.ai_provider),
                  provider.model if provider else "sin configurar", s.transcriber)
         yield
-        for t in (update_task, sync_task, fix_task, price_task):
+        for t in (update_task, sync_task, web_task, fix_task, price_task):
             if t and not t.done():
                 t.cancel()
         await state["mgr"].stop_all()
@@ -196,6 +240,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
+        if web:
+            return await web_guard(request, call_next)
         host = request.headers.get("host", "")
         if host not in allowed_hosts:
             return JSONResponse({"detail": "Host no permitido"}, status_code=403)
@@ -208,6 +254,54 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"  # revalida siempre: nada de JS viejo tras actualizar
+        return response
+
+    # --- Protección de la versión web: solo el dueño (cookie) o un PC vinculado (permiso, solo /api/sync) ---
+    https = s.public_url.startswith("https://")
+    web_host = urlsplit(s.public_url).netloc if web else ""
+    session_cookie, login_cookie = (("__Host-mai", "__Host-mai-login") if https else ("mai", "mai-login"))
+
+    def set_cookie(resp, name: str, value: str, max_age: int):
+        resp.set_cookie(name, value, max_age=max_age, httponly=True, secure=https, samesite="lax", path="/")
+        return resp
+
+    async def web_guard(request: Request, call_next):
+        path = request.url.path
+        if path == "/healthz":
+            return JSONResponse({"ok": True, "version": __version__})
+        if request.headers.get("host", "").lower() != web_host:
+            return JSONResponse({"detail": "Host no permitido"}, status_code=403)
+        if PC_ONLY.match(path):
+            return JSONResponse({"detail": "Solo está disponible en la app del PC"}, status_code=403)
+        if PUBLIC.match(path):
+            pass
+        elif path.startswith("/api/sync"):
+            kind, _, tok = request.headers.get("authorization", "").partition(" ")
+            dev = web.device(tok) if kind == "Bearer" else None
+            if not dev:
+                return JSONResponse({"detail": "Este PC no está vinculado"}, status_code=401)
+            request.state.device = dev
+        elif not web.session_ok(request.cookies.get(session_cookie)):
+            if path.startswith("/api/") or request.method != "GET":
+                return JSONResponse({"detail": "Entra con tu cuenta de Kick"}, status_code=401)
+            resp = RedirectResponse("/entrar", 303)
+            if path == "/vincular":  # tras entrar, se sigue vinculando el PC
+                set_cookie(resp, login_cookie + "-next", request.url.query[:600], 600)
+            return resp
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            if origin and origin.lower() != s.public_url:
+                return JSONResponse({"detail": "Origen no permitido"}, status_code=403)
+            if request.headers.get("x-kc") != "1":
+                return JSONResponse({"detail": "Falta cabecera X-KC"}, status_code=403)
+        response = await call_next(request)
+        hd = response.headers
+        hd["X-Frame-Options"], hd["X-Content-Type-Options"], hd["Referrer-Policy"] = "DENY", "nosniff", "no-referrer"
+        hd["Content-Security-Policy"] = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' "
+                                         "'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+        if https:
+            hd["Strict-Transport-Security"] = "max-age=31536000"
+        hd["Cache-Control"] = "no-cache" if path.startswith("/static/") else "no-store"
         return response
 
     def mgr() -> SessionManager:
@@ -223,6 +317,75 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except Exception:  # noqa: BLE001 - queda en g.last_error y se reintenta solo
                     pass
             asyncio.get_running_loop().create_task(_run())
+        w: WebSync | None = state.get("wsync")
+        if w and w.linked:
+            async def _run_web():
+                try:
+                    await w.sync()
+                except Exception:  # noqa: BLE001 - queda en w.last_error y se reintenta solo
+                    pass
+            asyncio.get_running_loop().create_task(_run_web())
+
+    async def apply_config(account_id: int, cfg: SessionConfig) -> bool:
+        """Guarda la configuración; si la cuenta está comentando y cambió de canal, la reinicia."""
+        restart = mgr().apply_config(account_id, cfg)
+        if restart:
+            await mgr().stop(account_id)
+            await mgr().start(account_id)
+        return restart
+
+    # ---------------- Dónde comentan las cuentas: en el PC o en la web, nunca en los dos ----------------
+    def uid_of(account_id: int) -> int | None:
+        acc = ctx().db.get_account(account_id)
+        return acc.kick_user_id if acc else None
+
+    def running_uids() -> list[int]:
+        return [u for i, r in mgr().runners.items() if r.running and (u := uid_of(i))]
+
+    async def start_uids(uids: list[int]) -> None:
+        for acc in ctx().db.list_accounts():
+            if acc.kick_user_id in uids and ctx().tokens.logged_in(acc.id) and ctx().provider is not None:
+                try:
+                    await mgr().start(acc.id)
+                except (KeyError, ValueError, RuntimeError) as exc:
+                    log.warning("No se pudo activar %s: %s", acc.username, exc)
+
+    async def resume_running() -> None:
+        """Al reiniciarse el servidor, las cuentas que estaban activas siguen solas."""
+        if web.d["place"] == "web":
+            await start_uids(web.d["running"])
+
+    async def to_web() -> None:
+        w: WebSync = state["wsync"]
+        async with moving:
+            running = running_uids()
+            await mgr().stop_all()  # primero para el PC: así la web recibe el último permiso de Kick
+            try:
+                await w.sync()
+                await w.set_place("web", running)
+            except Exception:
+                await start_uids(running)
+                raise
+        log.info("Las cuentas comentan ahora desde la web")
+
+    async def to_pc() -> None:
+        w: WebSync = state["wsync"]
+        async with moving:
+            running = await w.set_place("pc")
+            await w.sync()
+            await start_uids(running)
+        log.info("Las cuentas comentan ahora desde este PC")
+
+    async def follow_web() -> None:
+        """Tras cada consulta a la web: si ella ha tomado el relevo, este PC se para."""
+        w: WebSync = state["wsync"]
+        if moving.locked():
+            return
+        if w.taking:
+            await to_web()
+        elif w.place == "web" and sessions_busy():
+            log.info("La web está comentando: se detienen las cuentas de este PC")
+            await mgr().stop_all()
 
     def sessions_busy() -> bool:
         m: SessionManager | None = state.get("mgr")
@@ -315,29 +478,257 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Esta copia no puede conectar con Kick",
                 "No trae la app de Kick integrada. Descarga MessagesAI.exe desde "
                 "github.com/TVALEJO/messages-ai/releases/latest."), 503)
+        return to_kick("add")
+
+    def to_kick(kind: str, scope: str = "", invite: str = ""):
         verifier, challenge = oauth.make_pkce_pair()
         st = secrets.token_urlsafe(24)
-        pending_logins.add(st, verifier)
-        return RedirectResponse(oauth.build_authorize_url(s, st, challenge))
+        pending_logins.add(st, verifier, kind=kind, invite=invite)
+        resp = RedirectResponse(oauth.build_authorize_url(s, st, challenge, scope))
+        return set_cookie(resp, login_cookie, st, 600) if web else resp  # la respuesta solo vale en este navegador
 
     @app.get("/callback")
     async def callback(request: Request, code: str | None = None, error: str | None = None):
         st = request.query_params.get("state")
         if error or not code or not st:
             return HTMLResponse(_page("Login cancelado o inválido", error or "Falta code/state"), 400)
-        verifier = pending_logins.pop(st)
-        if not verifier:
+        item = None if web and request.cookies.get(login_cookie) != st else pending_logins.take(st)
+        if not item:
             return HTMLResponse(_page("Login caducado", "Vuelve a pulsar 'Conectar cuenta'."), 400)
+        verifier, invite = item.verifier, item.meta.get("invite", "")
+        if invite and not web.invite_ok(invite):
+            return HTMLResponse(web_page("Enlace caducado", "Pide uno nuevo a quien te lo envió."), 400)
         try:
             tok = await oauth.exchange_code(s, ctx().http, code, verifier)
             uid, name = await KickClient.me_with_token(s, ctx().http, tok["access_token"])
         except (oauth.KickAuthError, KickAPIError, httpx.HTTPError) as exc:
             log.error("Fallo en el login: %s", exc)
             return HTMLResponse(_page("Error en el login", str(exc)), 502)
+        if item.meta.get("kind") == "owner":  # solo identifica: este permiso no se guarda
+            if not web.is_owner(uid, name):
+                log.warning("Entrada rechazada en la web: %s (%s)", name, uid)
+                return HTMLResponse(web_page("Esta web es privada", f"La cuenta «{name}» no puede entrar."), 403)
+            query = request.cookies.get(login_cookie + "-next", "")
+            resp = RedirectResponse("/vincular?" + query if query else "/", 303)
+            resp.delete_cookie(login_cookie + "-next", path="/", secure=https, httponly=True, samesite="lax")
+            log.info("El dueño ha entrado en la web")
+            return set_cookie(resp, session_cookie, web.new_session(), 30 * 86400)
+        if invite and not web.use_invite(invite):
+            return HTMLResponse(web_page("Enlace caducado", "Pide uno nuevo a quien te lo envió."), 400)
         ctx().db.upsert_account(uid, name, state["cipher"].encrypt_json(tok))
         log.info("Cuenta conectada: %s (%s)", name, uid)
         kick_sync()
+        if web:
+            if not invite:
+                return RedirectResponse("/", 303)
+            return HTMLResponse(web_page(f"Cuenta «{name}» conectada", "Listo. Ya puedes cerrar esta pestaña."))
         return HTMLResponse(_page(f"Cuenta '{name}' conectada", "Ya puedes cerrar esta pestaña.", ok=True))
+
+    # ---------------- Versión web: entrar, vincular PCs y enlaces para conectar cuentas ----------------
+    if web:
+        @app.get("/entrar")
+        async def enter(request: Request):
+            if web.session_ok(request.cookies.get(session_cookie)):
+                return RedirectResponse("/", 303)
+            return HTMLResponse(web_page("Messages AI", "Web privada. Entra con la cuenta de Kick de su dueño.",
+                                         "<a class='b kick' href='/entrar/kick'>Entrar con Kick</a>"))
+
+        @app.get("/entrar/kick")
+        async def enter_kick():
+            return to_kick("owner", "user:read")
+
+        @app.post("/api/web/logout")
+        async def web_logout(request: Request, everywhere: bool = False):
+            web.end_all() if everywhere else web.end_session(request.cookies.get(session_cookie))
+            return {"ok": True}
+
+        @app.post("/api/accounts/invite")
+        async def invite_account():
+            return {"url": f"{s.public_url}/conectar/{web.new_invite()}"}
+
+        @app.get("/conectar/{tok}")
+        async def invited(tok: str):
+            if not web.invite_ok(tok):
+                return HTMLResponse(web_page("Enlace caducado", "Pide uno nuevo a quien te lo envió."), 404)
+            return HTMLResponse(web_page(
+                "Conecta tu cuenta de Kick",
+                f"Es el Messages AI de «{web.owner}». Si aceptas, podrá escribir en chats de Kick con tu cuenta y el "
+                "permiso quedará guardado en su servidor. No verá tu contraseña, y puedes quitar el permiso desde Kick.",
+                f"<a class='b kick' href='/conectar/{escape(tok)}/kick'>Continuar en Kick</a>"))
+
+        @app.get("/conectar/{tok}/kick")
+        async def invited_kick(tok: str):
+            if not web.invite_ok(tok):
+                return HTMLResponse(web_page("Enlace caducado", "Pide uno nuevo a quien te lo envió."), 404)
+            return to_kick("add", invite=tok)
+
+        @app.get("/vincular")
+        async def link_pc(port: int, challenge: str, state: str, name: str = "PC"):
+            if not 1024 <= port <= 65535:
+                raise HTTPException(400, "Enlace no válido")
+            return HTMLResponse(link_page(port, challenge, state, name[:40]))
+
+        @app.post("/api/link/approve")
+        async def approve_link(body: ApproveLinkBody):
+            return {"code": web.new_code(body.challenge, body.name)}
+
+        @app.delete("/api/web/devices/{dev_id}")
+        async def drop_device(dev_id: str):
+            if not web.drop_device(dev_id):
+                raise HTTPException(404, "Ese PC ya no está vinculado")
+            return {"ok": True}
+
+        @app.post("/api/web/place")
+        async def web_take(body: PlaceBody):
+            """«Comentar desde la web»: si el PC está encendido, espera a que él pare y ceda el relevo."""
+            if body.place != "web":
+                raise HTTPException(400, "Para volver al PC, pulsa el botón en la app de ese PC")
+            if web.d["place"] == "pc":
+                if web.pc_alive():
+                    web.taking = True
+                else:
+                    web.set_place("web")
+                    await start_uids(web.d["running"])
+            return web.public(s.public_url)
+
+        # --- Lo que usa la app del PC (con su permiso) ---
+        def server_snapshot() -> tuple[dict, str]:
+            snap = state["gsync"].snapshot()
+            return snap, GoogleSync._hash(snap)
+
+        @app.post("/api/sync/token")
+        async def sync_token(body: CodeBody):
+            if body.kick_client_id != s.kick_client_id:
+                raise HTTPException(400, "el servidor usa otra app de Kick. Pon en él el mismo Client ID y Secret que en el PC")
+            tok = web.redeem(body.code, body.verifier)
+            if not tok:
+                raise HTTPException(400, "el permiso ha caducado. Vuelve a pulsar «Vincular»")
+            log.info("PC vinculado")
+            return {"token": tok}
+
+        @app.delete("/api/sync/device")
+        async def sync_unlink(request: Request):
+            web.drop_device(request.state.device["id"])
+            return {"ok": True}
+
+        @app.get("/api/sync")
+        async def sync_get():
+            snap, rev = server_snapshot()
+            return {"rev": rev, "snapshot": snap, "fresh": not web.d["synced"], "place": web.d["place"],
+                    "taking": web.taking}
+
+        @app.put("/api/sync")
+        async def sync_put(body: SyncBody):
+            old, rev = server_snapshot()
+            if body.base != rev:
+                raise HTTPException(409, "cambió algo mientras se sincronizaba")
+            new = body.snapshot
+            try:
+                assert new["format"] == FORMAT and isinstance(new["settings"], dict)
+                accounts = {int(a["kick_user_id"]): (str(a["username"]), str(a["label"]), dict(a["token"]),
+                                                     SessionConfig.model_validate(a["config"])) for a in new["accounts"]}
+            except (AssertionError, KeyError, TypeError, ValueError):
+                raise HTTPException(422, "datos no válidos. Actualiza la app del PC")
+            db, mine = ctx().db, {a.kick_user_id: a for a in ctx().db.list_accounts()}
+            for uid, (name, label, tok, cfg) in accounts.items():
+                cur = ctx().tokens.stored_token(mine[uid].id) if uid in mine else None
+                if cur and _fresh(cur) > _fresh(tok):
+                    tok = cur
+                acc_id = db.upsert_account(uid, name, state["cipher"].encrypt_json(tok))
+                db.set_label(acc_id, label)
+                if cfg != db.get_config(acc_id) or uid not in mine:
+                    try:
+                        await apply_config(acc_id, cfg)
+                    except (KeyError, ValueError, RuntimeError) as exc:
+                        log.warning("No se pudo reiniciar %s: %s", name, exc)
+                if not tok.get("access_token"):  # cerraste su sesión en el PC
+                    await mgr().stop(acc_id)
+            for uid, acc in mine.items():
+                if uid not in accounts:  # la borraste en el PC
+                    await mgr().stop(acc.id)
+                    mgr().runners.pop(acc.id, None)
+                    db.delete_account(acc.id)
+                    web.mark(uid, False)
+            if new["settings"] != old["settings"]:
+                cur_s: Settings = ctx().settings
+                user_settings.replace(cur_s.data_dir, cur_s.token_encryption_key.get_secret_value(), new["settings"])
+                reload_ai()
+            web.d["synced"] = True
+            web.save()
+            return {"rev": server_snapshot()[1]}
+
+        @app.get("/api/sync/place")
+        async def sync_place():
+            return {"place": web.d["place"]}
+
+        @app.post("/api/sync/place")
+        async def sync_set_place(body: PlaceBody):
+            async with moving:
+                if body.place == "pc":
+                    running = running_uids() if web.d["place"] == "web" else web.d["running"]
+                    await mgr().stop_all()
+                    web.set_place("pc", running)
+                else:
+                    already = running_uids()
+                    web.set_place("web", already + (body.running or []))
+                    await start_uids([u for u in web.d["running"] if u not in already])
+            return {"running": web.d["running"]}
+
+    # ---------------- App del PC: vincularla con tu web ----------------
+    if not web:
+        def wsync() -> WebSync:
+            w: WebSync = state["wsync"]
+            if not w.linked:
+                raise HTTPException(400, "Primero vincula este PC con tu web")
+            return w
+
+        async def web_call(coro):
+            try:
+                return await coro
+            except (google.GoogleError, httpx.HTTPError, KeyError, ValueError) as exc:
+                raise HTTPException(502, str(exc) or "No se pudo conectar con la web")
+
+        @app.post("/api/web/link")
+        async def web_link(body: WebLinkBody):
+            raw = body.url.strip()
+            try:
+                url = check_public_url(raw if "://" in raw else "https://" + raw)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            verifier, challenge = oauth.make_pkce_pair()
+            st = secrets.token_urlsafe(24)
+            pending_logins.add("w:" + st, verifier, url=url)
+            return {"url": WebSync.link_url(url, s.port, challenge, st, socket.gethostname())}
+
+        @app.get("/sync/callback")
+        async def web_linked(request: Request, code: str = ""):
+            item = pending_logins.take("w:" + request.query_params.get("state", ""))
+            if not item or not code:
+                return HTMLResponse(_page("Enlace caducado", "Vuelve a pulsar «Vincular» en Sincronización."), 400)
+            try:
+                await state["wsync"].link(code, item.verifier, item.meta["url"])
+                await to_web()
+            except (google.GoogleError, httpx.HTTPError, KeyError, ValueError) as exc:
+                log.error("No se pudo vincular con la web: %s", exc)
+                return HTMLResponse(_page("No se pudo vincular", str(exc) or "La web no responde"), 502)
+            return HTMLResponse(_page("PC vinculado con tu web", "Tus cuentas, API keys y ajustes ya están en la web, "
+                                      "y desde ahora comentan allí. Puedes apagar este PC.", ok=True))
+
+        @app.post("/api/web/sync")
+        async def web_sync_now():
+            await web_call(wsync().sync())
+            return wsync().public()
+
+        @app.post("/api/web/place")
+        async def web_place(body: PlaceBody):
+            w = wsync()
+            await web_call(to_web() if body.place == "web" else to_pc())
+            return w.public()
+
+        @app.post("/api/web/unlink")
+        async def web_unlink():
+            await state["wsync"].unlink()
+            return {"ok": True}
 
     # ---------------- Google (sincronizar entre PCs) ----------------
     @app.get("/google/login")
@@ -394,6 +785,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         snap["update"] = state["updater"].public() if s.update_check else None
         snap["setup"] = setup_state()
         snap["google"] = state["gsync"].public()
+        snap["web"] = web.public(s.public_url) if web else state["wsync"].public()
         p = ctx().provider
         snap["pool"] = {"size": p.size if isinstance(p, ai_pool.PooledProvider) else (1 if p else 0),
                         "auto": p.auto if isinstance(p, ai_pool.PooledProvider) else False}
@@ -421,7 +813,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             {"name": p.name, "label": p.label, "local": p.local, "default_model": ""}
             for p in PRESETS.values()]
         out["transcribers"] = [{"name": "auto", "label": "Automático (recomendado)"},
-                               {"name": "local", "label": "Whisper en tu PC (gratis)"},
+                               {"name": "local", "label": f"Whisper en {'el servidor' if web else 'tu PC'} (gratis)"},
                                {"name": "none", "label": "Sin audio (solo imagen)"}] + [
             {"name": p.name, "label": p.label} for p in PRESETS.values() if p.transcription]
         return out
@@ -655,11 +1047,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cfg = SessionConfig.model_validate(await request.json())
         except ValidationError as exc:
             raise HTTPException(422, "; ".join(str(e["msg"]) for e in exc.errors()))
-        restart = mgr().apply_config(account_id, cfg)
+        restart = await guard(apply_config(account_id, cfg))
         kick_sync()
-        if restart:
-            await mgr().stop(account_id)
-            await guard(mgr().start(account_id))
         return {"ok": True, "restarted": restart, "channel_slug": cfg.channel_slug}
 
     @app.put("/api/accounts/{account_id}/label")
@@ -703,6 +1092,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def delete_account(account_id: int):
         await mgr().stop(account_id)
         await _revoke(account_id)
+        if web and (uid := uid_of(account_id)):
+            web.mark(uid, False)
         ctx().db.delete_account(account_id)
         mgr().runners.pop(account_id, None)
         # Con la cuenta se va también la sesión de Kick guardada en su navegador propio
@@ -778,6 +1169,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, "Pon primero el canal de esta cuenta y guarda")
         url = f"https://kick.com/{slug}"
         profile = s.data_dir / "navegador" / str(account_id)
+        if web:  # el navegador es el tuyo, no el del servidor
+            return {"opened": False, "browser": "", "url": url, "first_time": False}
         first = not profile.exists()
         name = await asyncio.to_thread(open_profile, url, profile)
         return {"opened": bool(name), "browser": name, "url": url, "first_time": first}
@@ -788,12 +1181,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, "Primero pega tu API key en «Inteligencia artificial».")
         if not ctx().tokens.logged_in(account_id):
             raise HTTPException(400, "La sesión de esta cuenta está cerrada. Pulsa «Volver a entrar».")
+        place = web.d["place"] if web else await state["wsync"].check_place()
+        if place == "pc" and web:
+            raise HTTPException(400, "Tus cuentas comentan ahora desde el PC. Cámbialo en «Sincronización».")
+        if place == "web" and not web:
+            raise HTTPException(400, "Tus cuentas comentan ahora desde la web. Cámbialo en «Sincronización».")
         await guard(mgr().start(account_id))
+        if web and (uid := uid_of(account_id)):
+            web.mark(uid, True)
         return {"ok": True}
 
     @app.post("/api/accounts/{account_id}/stop")
     async def stop(account_id: int):
         await mgr().stop(account_id)
+        if web and (uid := uid_of(account_id)):
+            web.mark(uid, False)
         return {"ok": True}
 
     @app.post("/api/accounts/{account_id}/pause")
@@ -835,6 +1237,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/panic")
     async def panic():
         await mgr().panic()
+        if web:
+            web.set_place(web.d["place"], [])
         return {"ok": True}
 
     @app.post("/api/panic/clear")
@@ -868,9 +1272,12 @@ def run() -> None:
     global _server
     s = get_settings()
     setup_logging(s.log_level, s.data_dir)
-    if s.host not in ("127.0.0.1", "localhost"):
+    if s.web_mode:
+        if s.missing_kick() or not s.web_owner.strip():
+            raise SystemExit("La versión web necesita WEB_OWNER (tu usuario de Kick), KICK_CLIENT_ID y KICK_CLIENT_SECRET")
+    elif s.host not in ("127.0.0.1", "localhost"):
         raise SystemExit("Por seguridad, HOST debe ser 127.0.0.1 o localhost")
-    if os.environ.get("MESSAGESAI_NO_BROWSER") != "1":  # p. ej. al arrancar con Windows
+    if not s.web_mode and os.environ.get("MESSAGESAI_NO_BROWSER") != "1":  # p. ej. al arrancar con Windows
         try:
             webbrowser.open(f"http://localhost:{s.port}/")
         except Exception:  # noqa: BLE001

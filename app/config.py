@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8421
 
+    # --- Versión web en un servidor (ver app/web.py). Vacío = app normal de PC ---
+    public_url: str = ""        # https://tu-dominio
+    web_owner: str = ""         # usuario de Kick que puede entrar
+
     # --- Kick (app creada en https://kick.com/settings/developer) ---
     kick_client_id: str = ""
     kick_client_secret: SecretStr = SecretStr("")
@@ -128,10 +132,20 @@ class Settings(BaseSettings):
         if not self.google_client_id and kick_builtin.GOOGLE_CLIENT_ID:
             self.google_client_id = kick_builtin.GOOGLE_CLIENT_ID
             self.google_client_secret = SecretStr(kick_builtin.GOOGLE_CLIENT_SECRET)
+        if self.public_url:
+            from .web import check_public_url
+
+            self.public_url = check_public_url(self.public_url)
+            self.kick_redirect_uri = self.public_url + "/callback"
+            self.google_client_id, self.update_check = "", False  # solo tienen sentido en el PC
         # Clave de cifrado: se genera una vez y se guarda en data/secret.key
         if not self.token_encryption_key.get_secret_value():
             self.token_encryption_key = SecretStr(_local_key(self.data_dir))
         return self
+
+    @property
+    def web_mode(self) -> bool:
+        return bool(self.public_url)
 
     @property
     def kick_source(self) -> str:

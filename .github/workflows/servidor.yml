@@ -1,0 +1,68 @@
+# Comprueba la versión web en Docker (x86 y ARM) y, a mano, si Kick deja capturar directos desde un centro de datos.
+name: Servidor
+on:
+  push:
+    branches: [main]
+    paths: [Dockerfile, docker-compose.yml, .dockerignore, requirements.txt, "app/**", "servidor/**", .github/workflows/servidor.yml]
+  workflow_dispatch:
+    inputs:
+      canales:
+        description: Canales de Kick en directo, separados por espacios
+        default: ""
+permissions:
+  contents: read
+jobs:
+  docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arrancar con HTTPS
+        run: |
+          bash -n servidor/instalar.sh
+          printf 'DOMAIN=localhost\nWEB_OWNER=prueba\nKICK_CLIENT_ID=x\nKICK_CLIENT_SECRET=x\n' > .env
+          docker compose up -d --build
+          for i in $(seq 40); do curl -fsSk https://localhost/healthz && break; sleep 2; done
+          curl -fsSk https://localhost/entrar | grep -q 'Entrar con Kick'
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/status)" = 401
+          docker compose exec -T app python launcher.py --selftest
+      - name: Los datos sobreviven a un reinicio
+        run: |
+          a=$(docker compose exec -T app sha256sum /data/secret.key)
+          docker compose up -d --force-recreate app
+          for i in $(seq 40); do curl -fsSk https://localhost/healthz && break; sleep 2; done
+          test "$a" = "$(docker compose exec -T app sha256sum /data/secret.key)"
+      - name: Captura de un directo
+        if: inputs.canales != ''
+        env:
+          CANALES: ${{ inputs.canales }}
+        run: |
+          cat > /tmp/captura.py <<'PY'
+          import asyncio, sys, time
+          sys.path.insert(0, "/app")
+          from app.config import Settings
+          from app.media.capture import StreamCapturer
+          from app.media.transcribe import LocalWhisper
+          async def main():
+              s, ok = Settings(), 0
+              for slug in sys.argv[1:]:
+                  try:
+                      c = await StreamCapturer(s, slug).capture()
+                      print(slug, "OK: imagen", len(c.frame_jpeg or b""), "bytes, audio", c.audio_path and c.audio_path.stat().st_size)
+                      ok += 1
+                      if c.audio_path and ok == 1:
+                          w = LocalWhisper(s); await w.prepare(); t = time.time()
+                          txt, _ = await w.transcribe(c.audio_path, c.seconds)
+                          print("Whisper local:", round(time.time() - t, 1), "s,", len(txt), "caracteres")
+                  except Exception as e:
+                      print(slug, "FALLO:", e)
+              sys.exit(0 if ok else 1)
+          asyncio.run(main())
+          PY
+          docker compose cp /tmp/captura.py app:/tmp/captura.py
+          docker compose exec -T app python /tmp/captura.py $CANALES
+      - if: failure()
+        run: docker compose logs --tail 80
