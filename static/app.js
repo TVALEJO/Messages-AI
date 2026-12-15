@@ -154,6 +154,15 @@ function makeAccount(a) {
       flash($(".saved", v), r.restarted ? "Guardado. Sesión reiniciada." : "Guardado.");
     } catch (e) { flash($(".saved", v), "Error: " + e.message); }
   };
+  for (const b of $$(".support", v)) b.onclick = async () => {
+    try {
+      const r = await api("POST", `/api/accounts/${id}/open-channel`);
+      if (!r.opened) window.open(r.url, "_blank", "noopener");
+      toast(r.opened && r.first_time
+        ? `Entra en Kick con ${a.account.username} en la ventana que se abrió. Después podrás ${b.dataset.what}.`
+        : `Canal abierto: allí puedes ${b.dataset.what}.`, "ok");
+    } catch (e) { fail(e); }
+  };
   $(".load-hist", v).onclick = () => loadHistory(id, v);
   $("#accList").append(nav); $("#accountViews").append(v);
   const rec = { nav, view: v, filled: false, pendKey: null };

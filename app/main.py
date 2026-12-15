@@ -5,6 +5,7 @@ import asyncio
 import logging
 import os
 import secrets
+import shutil
 import sys
 import webbrowser
 from contextlib import asynccontextmanager
@@ -23,7 +24,7 @@ from .ai import costs as ai_costs
 from .ai import detect as ai_detect
 from .ai import pool as ai_pool
 from .ai.providers import build_provider
-from .browser import open_private
+from .browser import open_private, open_profile
 from .cloud import google
 from .cloud.sync import GoogleSync
 from . import lifecycle, user_settings
@@ -696,8 +697,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await _revoke(account_id)
         ctx().db.delete_account(account_id)
         mgr().runners.pop(account_id, None)
+        # Con la cuenta se va también la sesión de Kick guardada en su navegador propio
+        shutil.rmtree(s.data_dir / "navegador" / str(account_id), ignore_errors=True)
         kick_sync()
         return {"ok": True}
+
+    @app.post("/api/accounts/{account_id}/open-channel")
+    async def open_channel(account_id: int):
+        """Seguir y regalar no existen en la API de Kick: se abre el canal para que lo haga el usuario."""
+        if not ctx().db.get_account(account_id):
+            raise HTTPException(404, "Cuenta no encontrada")
+        slug = ctx().db.get_config(account_id).channel_slug
+        if not slug:
+            raise HTTPException(400, "Pon primero el canal de esta cuenta y guarda")
+        url = f"https://kick.com/{slug}"
+        profile = s.data_dir / "navegador" / str(account_id)
+        first = not profile.exists()
+        name = await asyncio.to_thread(open_profile, url, profile)
+        return {"opened": bool(name), "browser": name, "url": url, "first_time": first}
 
     @app.post("/api/accounts/{account_id}/start")
     async def start(account_id: int):

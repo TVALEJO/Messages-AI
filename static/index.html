@@ -21,6 +21,8 @@
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.8v12.4a.8.8 0 0 0 1.2.7l9.8-6.2a.8.8 0 0 0 0-1.4L9.2 5.1A.8.8 0 0 0 8 5.8Z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 19.5S4.5 15 4.5 9.6A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7.5 1.6C19.5 15 12 19.5 12 19.5Z"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><path d="M5 11.5h14V18a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2ZM4 8h16v3.5H4ZM12 8v12M12 8S10.8 4 8.6 4a2 2 0 0 0 0 4ZM12 8s1.2-4 3.4-4a2 2 0 0 1 0 4Z"/></symbol>
     <symbol id="i-logout" viewBox="0 0 24 24"><path d="M13.5 5H7.5A2.5 2.5 0 0 0 5 7.5v9A2.5 2.5 0 0 0 7.5 19h6"/><path d="M11 12h9M17 8.5l3.5 3.5-3.5 3.5"/></symbol>
     <symbol id="i-login" viewBox="0 0 24 24"><path d="M10.5 5h6A2.5 2.5 0 0 1 19 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-6"/><path d="M4 12h10M10.5 8.5 14 12l-3.5 3.5"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5.5h4V7M7 7l.8 11a1.6 1.6 0 0 0 1.6 1.5h5.2a1.6 1.6 0 0 0 1.6-1.5L17 7"/><path d="M10.2 11v5M13.8 11v5"/></symbol>
@@ -261,7 +263,7 @@
           <label>Intervalo máximo (s)<input name="max_interval_s" type="number" min="10"></label>
           <label>Máx. mensajes por hora<input name="max_per_hour" type="number" min="1"></label>
           <label>Presupuesto diario (USD)<input name="daily_budget_usd" type="number" step="0.1" min="0"></label>
-          <label class="switch"><input name="require_approval" type="checkbox"><span class="track"></span>Aprobar cada mensaje</label>
+          <label class="switch"><input name="require_approval" type="checkbox"><span class="track"></span>Aprobar a mano cada mensaje</label>
           <label class="switch"><input name="skip_if_not_live" type="checkbox"><span class="track"></span>Solo si está en directo</label>
           <div class="wide row"><button class="btn primary" type="submit"><svg class="ic"><use href="#i-check"/></svg>Guardar</button><span class="saved muted"></span></div>
         </form>
@@ -270,6 +272,14 @@
         <div class="card">
           <div class="sec-title"><span class="tile t40"><svg><use href="#i-chart"/></svg></span><div><h2>Actividad</h2><p class="muted next"></p></div></div>
           <div class="stats"></div>
+        </div>
+        <div class="card">
+          <div class="sec-title"><span class="tile t40"><svg><use href="#i-heart"/></svg></span><div><h2>Apoyar al canal</h2><p class="muted">Abre el canal en un navegador propio de esta cuenta. Entra en Kick la primera vez; seguir o pagar lo confirmas tú allí.</p></div></div>
+          <div class="row wrap">
+            <button type="button" class="btn support" data-what="seguir el canal"><svg class="ic"><use href="#i-heart"/></svg>Seguir</button>
+            <button type="button" class="btn support" data-what="regalar la sub"><svg class="ic"><use href="#i-gift"/></svg>Regalar sub</button>
+            <button type="button" class="btn support" data-what="regalar los Kicks"><svg class="ic"><use href="#i-gift"/></svg>Regalar Kicks</button>
+          </div>
         </div>
         <div class="card pending-card hidden">
           <div class="sec-title"><span class="tile t40"><svg><use href="#i-inbox"/></svg></span><div><h2>Por aprobar</h2><p class="muted">Edita, envía o descarta. Caducan a los 3 minutos.</p></div></div>

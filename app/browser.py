@@ -39,6 +39,23 @@ def find_private_browser() -> tuple[str, str, str] | None:
     return None
 
 
+def open_profile(url: str, profile: Path) -> str | None:
+    """Abre `url` en un perfil de navegador propio (una carpeta por cuenta), que recuerda su sesión de Kick."""
+    found = find_private_browser()
+    if not found:
+        return None
+    name, exe, _ = found
+    profile.mkdir(parents=True, exist_ok=True)
+    args = ["-no-remote", "-profile", str(profile), url] if name == "Firefox" else [
+        f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", url]
+    try:
+        subprocess.Popen([exe, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        log.warning("No se pudo abrir %s: %s", name, exc)
+        return None
+    return name
+
+
 def open_private(url: str) -> str | None:
     """Abre `url` en una ventana privada. Devuelve el nombre del navegador o None."""
     found = find_private_browser()
