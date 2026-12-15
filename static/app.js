@@ -161,6 +161,7 @@ function makeAccount(a) {
   return rec;
 }
 
+const LOG_TXT = { sent: "Enviado", skipped: "Sin comentar", pending: "Por aprobar", rejected: "Descartado", failed: "No enviado", error: "Error" };
 async function loadHistory(id, v) {
   try {
     const rows = await api("GET", `/api/accounts/${id}/log`);
@@ -168,7 +169,7 @@ async function loadHistory(id, v) {
     for (const r of rows) {
       const li = el("li", "st-" + r.status);
       const t = el("time", "", timeStr(r.created_at));
-      li.append(t, el("span", "st", r.status), el("span", "txt", `${r.text || ""}${r.detail ? " · " + r.detail : ""}`));
+      li.append(t, el("span", "st", LOG_TXT[r.status] || r.status), el("span", "txt", [r.text, r.detail].filter(Boolean).join(" · ")));
       ul.append(li);
     }
   } catch (e) { fail(e); }
@@ -228,6 +229,8 @@ function renderAccount(a, rec, data) {
     stat(a.estimate.price_known ? "estimado por hora" : "estimado por hora (aprox.)", `$${a.estimate.usd_per_hour}`),
     stat("coste por comentario", `$${a.estimate.usd_per_call}`),
   );
+  if (rec.logId !== undefined && rec.logId !== a.log_id) loadHistory(acc.id, v);
+  rec.logId = a.log_id;
   $(".transcript", v).textContent = a.last_transcript || "Todavía nada.";
   $(".pending-card", v).classList.toggle("hidden", !a.pending.length);
   const pendKey = a.pending.map(p => p.id).join(",");
@@ -584,6 +587,10 @@ async function refresh() {
   try { render(data); } catch (e) { console.error(e); }
 }
 
+$("#exitApp").onclick = async () => {
+  if (!confirm("¿Cerrar Messages AI? Se detienen todas las cuentas.")) return;
+  try { await api("POST", "/api/exit"); toast("Messages AI se ha cerrado. Ábrelo de nuevo cuando quieras.", "ok"); } catch (e) { fail(e); }
+};
 $("#panicBtn").onclick = async () => { await api("POST", "/api/panic").catch(fail); toast("Pánico: todas las sesiones detenidas.", "err"); refresh(); };
 $("#clearPanic").onclick = async () => { await api("POST", "/api/panic/clear").catch(fail); refresh(); };
 document.addEventListener("keydown", (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "x") $("#panicBtn").click(); });

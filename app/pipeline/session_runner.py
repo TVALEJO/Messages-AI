@@ -9,16 +9,18 @@ import asyncio
 import logging
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from ..ai import costs
-from ..ai.prompt import clean_output, system_prompt, user_text
+from ..ai.prompt import clean_output, parse_reply, system_prompt, user_text
 from ..kick.api import ChannelInfo, KickAPIError
 from ..kick.oauth import KickAuthError
 from ..media.capture import CaptureError, StreamCapturer
 from ..models import PendingMessage, SessionConfig, SessionState
+from .filters import clean_transcript, reject_reason
 from .limits import HourlyLimiter, RecentMemory, next_delay
 
 if TYPE_CHECKING:
@@ -28,6 +30,8 @@ log = logging.getLogger(__name__)
 
 PENDING_TTL_S = 180   # un comentario sin aprobar en 3 min ya no es "en tiempo real"
 MAX_BACKOFF_S = 600
+MAX_LATENCY_S = 60      # un comentario que llega más tarde ya no encaja con lo que se ve
+CYCLE_TIMEOUT_S = 300   # si un ciclo se atasca, se corta y se sigue con el siguiente
 
 
 def start_of_today() -> float:
@@ -62,14 +66,29 @@ class SessionRunner:
         self._capturer = StreamCapturer(ctx.settings, cfg.channel_slug)
         cap = min(cfg.max_per_hour, ctx.settings.max_messages_per_hour_cap)
         now = time.time()
-        history = [m["created_at"] for m in ctx.db.recent_messages(account_id, 200)
-                   if m["status"] == "sent" and now - m["created_at"] < 3600]
+        history = [m["created_at"] for m in ctx.db.recent_messages(account_id, 200, "sent")
+                   if now - m["created_at"] < 3600]
         self.limiter = HourlyLimiter(cap, history)
         self.memory = RecentMemory()
-        for m in reversed(ctx.db.recent_messages(account_id, 20)):
-            if m["status"] == "sent" and m["channel_slug"] == cfg.channel_slug:
+        for m in reversed(ctx.db.recent_messages(account_id, 20, "sent")):
+            if m["channel_slug"] == cfg.channel_slug:
                 self.memory.add(m["text"])
+        self.story: deque[tuple[float, str]] = deque(maxlen=6)  # resúmenes de lo que va pasando
+        self._last_note = ""
         self._errors = 0
+
+    def _note(self, status: str, reason: str, text: str = "") -> None:
+        """Deja constancia del ciclo en el historial (sin repetir el mismo aviso una y otra vez)."""
+        key = f"{status}|{reason}|{text}"
+        if key == self._last_note:
+            return
+        self._last_note = key
+        self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, status, reason)
+
+    def _skip(self, reason: str, text: str = "") -> None:
+        self.status.detail = reason
+        self._note("skipped", reason, text)
+        log.info("[%s -> %s] sin comentario: %s", self.username, self.cfg.channel_slug, reason)
 
     # ------------------------------------------------------------------ control
     @property
@@ -93,6 +112,8 @@ class SessionRunner:
         self._task = None
         self.status.state = "stopped"
         self.status.detail = "Detenida"
+        for p in self.status.pending:
+            self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, p.text, "rejected", "sesión detenida")
         self.status.pending.clear()
 
     def pause(self) -> None:
@@ -119,6 +140,7 @@ class SessionRunner:
         s = self.ctx.settings
         log.info("[%s -> %s] sesión iniciada", self.username, self.cfg.channel_slug)
         self.status.state = "running"
+        await self._prepare_audio()
         first = True
         while True:
             await self._resume.wait()
@@ -135,8 +157,12 @@ class SessionRunner:
             if not self._resume.is_set() or self.ctx.panic:
                 continue
             try:
-                await self._cycle()
+                try:
+                    await asyncio.wait_for(self._cycle(), CYCLE_TIMEOUT_S)
+                except asyncio.TimeoutError:
+                    raise RuntimeError("El ciclo se quedó atascado y se reinició") from None
                 self._errors = 0
+                self.status.last_error = ""
             except asyncio.CancelledError:
                 raise
             except KickAPIError as exc:
@@ -148,6 +174,7 @@ class SessionRunner:
                 self._errors += 1
                 backoff = min(30 * 2 ** (self._errors - 1), MAX_BACKOFF_S)
                 self.status.last_error = f"{type(exc).__name__}: {exc}"[:300]
+                self._note("error", self.status.last_error)
                 log.warning("[%s] error en ciclo (%s); reintento en %ss", self.username, exc, backoff,
                             exc_info=not isinstance(exc, CaptureError))
                 self.status.detail = f"Error, reintento en {backoff} s"
@@ -158,9 +185,23 @@ class SessionRunner:
         self.status.state = "error"
         self.status.last_error = msg
         self.status.detail = "Detenida por error"
+        self._note("error", msg)
+
+    async def _prepare_audio(self) -> None:
+        """Carga Whisper antes del primer ciclo: si no, el primer comentario llegaría tarde."""
+        prepare = getattr(self.ctx.transcriber, "prepare", None)
+        if prepare is None:
+            return
+        self.status.detail = "Preparando el audio (la primera vez descarga el modelo)"
+        try:
+            await prepare()
+        except Exception as exc:  # noqa: BLE001 - se volverá a intentar al transcribir
+            log.warning("[%s] no se pudo preparar la transcripción: %s", self.username, exc)
 
     async def _handle_kick_error(self, exc: KickAPIError) -> None:
         self.status.last_error = str(exc)
+        if not getattr(exc, "logged", False):
+            self._note("error", str(exc))
         if exc.status == 429:
             wait = exc.retry_after or 180
             log.warning("[%s] Kick 429: esperando %ss", self.username, wait)
@@ -192,55 +233,67 @@ class SessionRunner:
             self.status.detail = "Esperando tu aprobación"
             return
         if not self.limiter.allowed():
-            self.status.detail = f"Límite por hora alcanzado ({self.limiter.max_per_hour}/h)"
+            self._skip(f"Límite por hora alcanzado ({self.limiter.max_per_hour}/h)")
             return
         ok, why = self._budget_ok()
         if not ok:
             self.pause()
-            self.status.detail = why
+            self._skip(why)
             return
 
         self.status.detail = "Consultando canal"
         self._channel = await self._load_channel()
         self.status.is_live = self._channel.is_live
         if not self._channel.is_live and self.cfg.skip_if_not_live:
-            self.status.detail = "El canal no está en directo"
+            self._skip("El canal no está en directo")
             return
 
         self.status.detail = "Capturando stream"
         cap = await self._capturer.capture(want_audio=s.transcriber != "none")
+        captured_at = time.time()
         try:
             transcript = ""
             if cap.audio_path:
                 self.status.detail = "Transcribiendo"
                 transcript, tcost = await self.ctx.transcriber.transcribe(cap.audio_path, cap.seconds)
+                transcript = clean_transcript(transcript)
                 if tcost:
                     self.ctx.db.log_usage(self.account_id, "transcribe", tcost)
             self.status.last_transcript = transcript[-400:]
             if not transcript and not cap.frame_jpeg:
-                self.status.detail = "Captura vacía; se omite"
+                self._skip("No se capturó ni imagen ni voz")
                 return
 
             self.status.detail = "Generando comentario"
             result = await self.ctx.provider.generate(
                 system_prompt(self.cfg),
-                user_text(transcript, self.memory.items(), self._channel.stream_title, self._channel.category),
+                user_text(transcript, self.memory.items(), self._channel.stream_title, self._channel.category,
+                          [f"hace {int((time.time() - t) // 60)} min: {x}" for t, x in self.story]),
                 cap.frame_b64,
             )
-            cost = costs.cost_of(s, result.model, result.input_tokens, result.output_tokens,
-                                 local=getattr(self.ctx.provider, "local", False))
+            cost = result.cost if result.cost is not None else costs.cost_of(
+                s, result.model, result.input_tokens, result.output_tokens,
+                local=getattr(self.ctx.provider, "local", False))
             self.ctx.db.log_usage(self.account_id, "vision", cost, result.input_tokens, result.output_tokens)
             if result.refused:
-                self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, "", "skipped", "el modelo declinó")
-                self.status.detail = "El modelo declinó; se omite"
+                self._skip("El modelo declinó responder")
                 return
-            text = clean_output(result.text, self.cfg.max_chars)
+            reply = parse_reply(result.text)
+            if reply.summary:
+                self.story.append((time.time(), reply.summary))
+            if not reply.comment:
+                self._skip(reply.reason, reply.summary)
+                return
+            text = clean_output(reply.comment, self.cfg.max_chars)
             if text is None:
-                self.status.detail = "La IA decidió no comentar (SKIP)"
+                self._skip("El comentario llevaba un enlace", reply.comment[:200])
+                return
+            bad = reject_reason(text, self.cfg.language)
+            if bad:
+                self._skip(bad, text)
                 return
             if self.memory.is_repetitive(text):
-                self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, "skipped", "repetitivo")
-                self.status.detail = "Comentario descartado por repetitivo"
+                self._skip("Parecido a un mensaje anterior", text)
                 return
 
             if self.cfg.require_approval:
@@ -249,6 +302,9 @@ class SessionRunner:
                     frame_b64=cap.frame_b64, transcript=transcript[-300:],
                 ))
                 self.status.detail = "Comentario listo; esperando aprobación"
+                self._note("pending", "esperando tu aprobación", text)
+            elif time.time() - captured_at > MAX_LATENCY_S:
+                self._skip(f"Llegó tarde ({int(time.time() - captured_at)} s)", text)
             else:
                 await self._send(text)
         finally:
@@ -276,11 +332,13 @@ class SessionRunner:
             await self.ctx.kick.send_chat(self.account_id, self._channel.broadcaster_user_id, text)
         except KickAPIError as exc:
             self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, "failed", str(exc))
+            exc.logged = True
             raise
         self.limiter.record()
         self.memory.add(text)
         self.status.last_comment = text
         self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, "sent")
+        self._last_note = ""
         log.info("[%s -> %s] enviado: %s", self.username, self.cfg.channel_slug, text)
         self.status.detail = "Mensaje enviado"
 

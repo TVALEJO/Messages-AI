@@ -28,7 +28,7 @@ AIProvider = Literal[
     "anthropic", "openai", "gemini", "groq", "openrouter", "mistral", "deepseek",
     "xai", "together", "ollama", "lmstudio", "custom",
 ]
-TranscriberName = Literal["local", "openai", "groq", "together", "ollama", "custom", "none"]
+TranscriberName = Literal["auto", "local", "openai", "groq", "together", "ollama", "custom", "none"]
 
 
 class Settings(BaseSettings):
@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     ai_model: str = ""
     ai_base_url: str = ""                       # obligatorio con AI_PROVIDER=custom
     ai_vision: Literal["auto", "true", "false"] = "auto"
-    ai_max_output_tokens: int = Field(default=300, ge=50, le=4000)  # proveedores compatibles con OpenAI
+    ai_max_output_tokens: int = Field(default=1500, ge=50, le=4000)  # proveedores compatibles con OpenAI
     # Precio por millón de tokens si tu modelo no está en la tabla interna (app/ai/costs.py)
     ai_price_input_per_mtok: float | None = None
     ai_price_output_per_mtok: float | None = None
@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     openai_vision_model: str = "gpt-4o-mini"
 
     # --- Transcripción ---
-    transcriber: TranscriberName = "local"
+    transcriber: TranscriberName = "auto"  # auto = key de Groq/Gemini/OpenAI del pool; si no hay, local
     whisper_local_model: str = "small"  # tiny | base | small | medium | large-v3
     whisper_device: str = "auto"  # auto | cpu | cuda
     transcribe_api_key: SecretStr = SecretStr("")
@@ -230,7 +230,7 @@ class Settings(BaseSettings):
             missing.append(f"AI_MODEL (elige un modelo de {self.ai_provider})")
         if self.ai_provider == "custom" and not self.ai_base_url:
             missing.append("AI_BASE_URL (obligatorio con AI_PROVIDER=custom)")
-        if self.transcriber not in ("local", "none"):
+        if self.transcriber not in ("auto", "local", "none"):
             if not self.resolved_transcribe_key():
                 missing.append(f"TRANSCRIBE_API_KEY (TRANSCRIBER={self.transcriber})")
             if not self.resolved_transcribe_model():

@@ -405,7 +405,7 @@ class Updater:
             cmd = [plan["python"], str(helper), str(plan_path)]
         kwargs: dict = {"cwd": str(self.data_dir)}
         if sys.platform == "win32":
-            kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         else:
             kwargs["start_new_session"] = True
         subprocess.Popen(cmd, **kwargs)  # noqa: S603 - lista de argumentos, sin shell

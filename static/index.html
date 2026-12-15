@@ -144,7 +144,7 @@
       </div>
 
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-wave"/></svg></span><div><h2>Audio del directo</h2><p class="muted">Cómo se transcribe lo que se oye en el stream.</p></div></div>
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-wave"/></svg></span><div><h2>Audio del directo</h2><p class="muted">En automático usa tu key de Groq, Gemini u OpenAI si hay una en el pool; si no, Whisper en tu PC.</p></div></div>
         <form id="audioForm" class="form">
           <label>Transcripción<select name="transcriber"></select></label>
           <label class="tkey hidden">API key de transcripción<input name="transcribe_api_key" type="password" autocomplete="off" placeholder="Vacío: la del pool del mismo proveedor"></label>
@@ -196,6 +196,10 @@
           <button type="button" data-theme="light">Claro</button>
           <button type="button" data-theme="system">Sistema</button>
         </div>
+      </div>
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-stop"/></svg></span><div><h2>Cerrar la app</h2><p class="muted">Messages AI trabaja en segundo plano, sin ventana. Cerrar esta pestaña no la detiene.</p></div></div>
+        <button class="btn" id="exitApp"><svg class="ic"><use href="#i-stop"/></svg>Cerrar Messages AI</button>
       </div>
     </section>
   </main>
@@ -276,7 +280,7 @@
           <p class="transcript muted"></p>
         </div>
         <div class="card">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-clock"/></svg></span><div><h2>Historial</h2></div><button class="btn small ghost load-hist"><svg class="ic"><use href="#i-refresh"/></svg>Actualizar</button></div>
+          <div class="sec-title"><span class="tile t40"><svg><use href="#i-clock"/></svg></span><div><h2>Historial</h2><p class="muted">Lo enviado y, si no se comentó, el motivo.</p></div><button class="btn small ghost load-hist"><svg class="ic"><use href="#i-refresh"/></svg>Actualizar</button></div>
           <ul class="history"></ul>
         </div>
         <div class="card">

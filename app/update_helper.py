@@ -80,7 +80,7 @@ def launch(cmd: list[str], cwd: str) -> subprocess.Popen:
     env = {**os.environ, "MESSAGESAI_NO_BROWSER": "1"}  # el panel ya abierto se recarga solo
     kwargs: dict = {"cwd": cwd, "env": env}
     if sys.platform == "win32":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     else:
         kwargs["start_new_session"] = True
     return subprocess.Popen(cmd, **kwargs)  # noqa: S603 - lista de argumentos, sin shell

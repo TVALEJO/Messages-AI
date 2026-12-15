@@ -103,7 +103,7 @@ No necesitas Python ni editar archivos.
 5. Elige la cuenta en la barra lateral, configura el canal y pulsa **Activar**.
 6. **¿Más cuentas?** Pulsa **Añadir cuenta**: se abre el login de Kick en una ventana privada (Chrome, Edge, Brave o Firefox) para que no se mezcle con la sesión que ya tienes abierta. **No hace falta crear otra app de Kick**: la misma app sirve para todas tus cuentas.
 
-**La ventana negra es el programa**: muestra los logs y, si la cierras, se detiene.
+**No abre ninguna ventana de consola**: trabaja en segundo plano y con prioridad baja para no molestar al juego. Se cierra en **Ajustes → Cerrar Messages AI**. Los logs están en `data/logs/app.log`.
 
 Notas:
 - Windows SmartScreen puede avisar porque el ejecutable no está firmado: «Más información» → «Ejecutar de todas formas».
@@ -306,7 +306,7 @@ Comentar automáticamente en canales de otras personas, sobre todo con varias cu
 - **Aprobación manual activada por defecto.**
 - Intervalos aleatorios con un **mínimo global** (`MIN_INTERVAL_FLOOR_SECONDS`, 30 s) y un **tope de mensajes por hora** (`MAX_MESSAGES_PER_HOUR_CAP`) que la interfaz no puede superar.
 - **Una sola cuenta tuya por canal** a la vez.
-- Memoria de los últimos 20 mensajes y descarte de los comentarios parecidos. El modelo además puede responder `SKIP` cuando no hay nada que decir.
+- Memoria de los últimos 20 mensajes y descarte de los comentarios parecidos. El modelo indica si hay algo claro que comentar; si no, no se envía nada. El **Historial** de cada cuenta muestra el motivo de cada ciclo sin comentario.
 - Filtros: sin enlaces, menciones, petición de follows ni spam de emojis, y como máximo 500 caracteres o 2048 bytes (límites de Kick).
 - Si Kick responde **403** (ban, timeout, modo solo seguidores o solo subs), la sesión **se pausa sola**. Si responde **429**, espera lo que indique `Retry-After`.
 - Solo comenta si el canal está **en directo**.
@@ -342,7 +342,7 @@ Recomendaciones: **pide permiso al streamer** o usa la herramienta en canales do
 | El login vuelve con error de redirect | `KICK_REDIRECT_URI` no coincide exactamente con la URL configurada en tu app de Kick. |
 | «No se pudo descifrar el token» | Cambió o se borró `data/secret.key` (o `TOKEN_ENCRYPTION_KEY`). Reconecta la cuenta o entra con Google para recuperarla. |
 | Sesión pausada con 403 | Ban, timeout o chat restringido (solo seguidores o subs). Revisa la cuenta en Kick. |
-| Whisper lento | Usa `WHISPER_LOCAL_MODEL=base` o `tiny`, `WHISPER_DEVICE=cuda`, o transcripción en la nube (`TRANSCRIBER=groq`). |
+| Whisper lento | La app cambia sola a un modelo más ligero si tarda más de 12 s o queda poca memoria. También puedes añadir al pool una key de Groq, Gemini u OpenAI y dejar el audio en «Automático», o usar `WHISPER_LOCAL_MODEL=base` o `tiny`, `WHISPER_DEVICE=cuda`, o transcripción en la nube (`TRANSCRIBER=groq`). |
 
 ## Licencia y créditos
 

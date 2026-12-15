@@ -55,6 +55,8 @@ class Database:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.executescript(SCHEMA)
+        # El registro de cada ciclo crece rápido: lo no enviado se guarda una semana
+        self._conn.execute("DELETE FROM message_log WHERE status<>'sent' AND created_at<?", (time.time() - 7 * 86400,))
         self._conn.commit()
 
     @contextmanager
@@ -135,14 +137,19 @@ class Database:
                 (account_id, slug, text, status, detail[:500], time.time()),
             )
 
-    def recent_messages(self, account_id: int, limit: int = 30) -> list[dict[str, Any]]:
+    def recent_messages(self, account_id: int, limit: int = 30, status: str | None = None) -> list[dict[str, Any]]:
         with self._tx() as c:
             rows = c.execute(
                 "SELECT channel_slug, text, status, detail, created_at FROM message_log "
-                "WHERE account_id=? ORDER BY id DESC LIMIT ?",
-                (account_id, limit),
+                "WHERE account_id=? AND (? IS NULL OR status=?) ORDER BY id DESC LIMIT ?",
+                (account_id, status, status, limit),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def last_log_id(self, account_id: int) -> int:
+        with self._tx() as c:
+            r = c.execute("SELECT MAX(id) n FROM message_log WHERE account_id=?", (account_id,)).fetchone()
+        return int(r["n"] or 0)
 
     def sent_count_since(self, account_id: int, since: float) -> int:
         with self._tx() as c:

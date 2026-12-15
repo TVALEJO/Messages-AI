@@ -17,6 +17,8 @@ import traceback
 import webbrowser
 from pathlib import Path
 
+from app import quiet
+
 TITLE = "Messages AI"
 
 
@@ -107,13 +109,17 @@ def selftest() -> int:
 
     from app.version import __version__
     print(f"Messages AI v{__version__} · autodiagnóstico (empaquetado={FROZEN}, carpeta={BASE_DIR})")
-    for name, ok, detail in checks:
-        print(f"  [{'OK ' if ok else 'ERR'}] {name}: {detail}")
+    lines = [f"  [{'OK ' if ok else 'ERR'}] {name}: {detail}" for name, ok, detail in checks]
+    print("\n".join(lines))
+    out = os.environ.get("MESSAGESAI_SELFTEST_OUT")  # el .exe no tiene consola: el resultado va a un archivo
+    if out:
+        Path(out).write_text("\n".join(lines), encoding="utf-8")
     required_ok = all(ok for name, ok, _ in checks if not name.startswith("ffmpeg"))
     return 0 if required_ok else 1
 
 
 def main() -> int:
+    quiet.setup()
     if "--apply-update" in sys.argv:  # el exe nuevo aplica su propia actualización
         from app.update_helper import main as apply_update
 
@@ -145,7 +151,7 @@ def main() -> int:
         print("AVISO: no encuentro ffmpeg. Sin él no se puede capturar el stream.\n"
               "       Instálalo con:  winget install Gyan.FFmpeg   (o copia ffmpeg.exe junto a este programa)")
 
-    print(f"Messages AI arrancando en {url}  (cierra esta ventana para detenerlo)")
+    print(f"Messages AI arrancando en {url}  (se cierra desde el panel, en Ajustes)")
     from app.main import run
 
     run()
@@ -161,8 +167,6 @@ if __name__ == "__main__":
             print(exc.code)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
-        _msg("Messages AI se cerró por un error. Revisa la ventana de consola o data/logs/app.log.", error=True)
+        _msg("Messages AI se cerró por un error. Revisa data/logs/app.log.", error=True)
         code = 1
-    if code and getattr(sys, "frozen", False) and "--selftest" not in sys.argv:
-        input("\nPulsa Enter para cerrar...")
     sys.exit(code)

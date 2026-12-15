@@ -7,7 +7,11 @@ conservadora y la interfaz lo marca como "precio aproximado". Los proveedores lo
 """
 from __future__ import annotations
 
+import logging
+
 from ..config import Settings
+
+log = logging.getLogger(__name__)
 
 PRICES: dict[str, tuple[float, float]] = {
     "claude-opus-5-5": (4.0, 20.0),
@@ -17,6 +21,25 @@ PRICES: dict[str, tuple[float, float]] = {
     "gpt-4o-mini": (0.15, 0.60),
 }
 UNKNOWN_PRICE = (5.0, 25.0)
+LIVE_PRICES: dict[str, tuple[float, float]] = {}   # precios reales publicados por OpenRouter
+OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
+
+
+async def load_openrouter_prices(http) -> None:
+    """Lee los precios públicos de OpenRouter (USD por token) para no usar el precio genérico."""
+    try:
+        resp = await http.get(OPENROUTER_MODELS, timeout=20)
+        resp.raise_for_status()
+        for m in resp.json().get("data") or []:
+            p = m.get("pricing") or {}
+            try:
+                pin, pout = float(p["prompt"]) * 1e6, float(p["completion"]) * 1e6
+            except (KeyError, TypeError, ValueError):
+                continue
+            if pin >= 0 and pout >= 0:  # -1 = precio variable (enrutadores automáticos)
+                LIVE_PRICES[m["id"]] = (pin, pout)
+    except Exception as exc:  # noqa: BLE001 - sin precios se sigue con la estimación conservadora
+        log.info("No se pudieron leer los precios de OpenRouter: %s", exc)
 
 # Supuestos para la estimación previa (por comentario generado)
 EST_INPUT_TOKENS = 2200   # system + transcripción + 1 imagen ~768px
@@ -29,6 +52,8 @@ def price_for(s: Settings, model: str, local: bool = False) -> tuple[float, floa
         return 0.0, 0.0, True
     if s.ai_price_input_per_mtok is not None and s.ai_price_output_per_mtok is not None:
         return s.ai_price_input_per_mtok, s.ai_price_output_per_mtok, True
+    if model in LIVE_PRICES:
+        return (*LIVE_PRICES[model], True)
     if model in PRICES:
         return (*PRICES[model], True)
     return (*UNKNOWN_PRICE, False)
@@ -45,7 +70,7 @@ def estimate_hourly(s: Settings, model: str, min_interval: int, max_interval: in
     avg = (max(min_interval, floor) + max(max_interval, floor)) / 2
     calls = min(3600 / max(avg, 1), max_per_hour * 1.5)  # ~1.5x por los ciclos que acaban en SKIP
     per_call = cost_of(s, model, EST_INPUT_TOKENS, EST_OUTPUT_TOKENS, local)
-    transcribe = s.capture_seconds / 60 * s.resolved_transcribe_price() if s.transcriber not in ("local", "none") else 0.0
+    transcribe = s.capture_seconds / 60 * s.resolved_transcribe_price() if s.transcriber not in ("auto", "local", "none") else 0.0
     _, _, known = price_for(s, model, local)
     return {
         "model": model,
