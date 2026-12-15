@@ -117,7 +117,7 @@ def test_budget_pauses(settings):
     assert prov.calls == [] and r.status.state == "paused"
 
 
-def test_one_account_per_channel_and_panic(settings):
+def test_several_accounts_per_channel_and_panic(settings):
     ctx, acc1 = _ctx(settings, FakeProvider([]), FakeKick())
     acc2 = ctx.db.upsert_account(2, "fn_account", b"x")
     for a in (acc1, acc2):
@@ -126,10 +126,10 @@ def test_one_account_per_channel_and_panic(settings):
 
     async def go():
         await mgr.start(acc1)
-        with pytest.raises(ValueError, match="same"):
-            await mgr.start(acc2)
+        await mgr.start(acc2)
+        assert mgr.runners[acc1].running and mgr.runners[acc2].running
         await mgr.panic()
-        assert not mgr.runners[acc1].running
+        assert not mgr.runners[acc1].running and not mgr.runners[acc2].running
         with pytest.raises(RuntimeError):
             await mgr.start(acc1)
 

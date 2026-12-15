@@ -97,7 +97,6 @@ class Settings(BaseSettings):
     min_interval_floor_seconds: int = Field(default=30, ge=10)
     max_messages_per_hour_cap: int = Field(default=30, ge=1)
     global_daily_budget_usd: float = Field(default=5.0, ge=0)
-    allow_multiple_accounts_same_channel: bool = False
 
     # --- Actualizaciones desde GitHub Releases (ver app/updates.py) ---
     update_check: bool = True                   # interruptor general (false = nunca consulta)

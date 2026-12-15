@@ -37,14 +37,6 @@ class SessionManager:
     ctx: AppContext
     runners: dict[int, SessionRunner] = field(default_factory=dict)
 
-    def _conflict(self, account_id: int, slug: str) -> str | None:
-        if self.ctx.settings.allow_multiple_accounts_same_channel:
-            return None
-        for r in self.runners.values():
-            if r.account_id != account_id and r.running and r.cfg.channel_slug.replace("_", "-") == slug.replace("_", "-"):
-                return r.username
-        return None
-
     async def start(self, account_id: int) -> None:
         if self.ctx.panic:
             raise RuntimeError("Pánico activo: desactívalo antes de iniciar sesiones")
@@ -54,11 +46,6 @@ class SessionManager:
         cfg = self.ctx.db.get_config(account_id)
         if not cfg.channel_slug:
             raise ValueError("Configura el canal (slug) antes de activar")
-        other = self._conflict(account_id, cfg.channel_slug)
-        if other:
-            raise ValueError(f"La cuenta '{other}' ya comenta en '{cfg.channel_slug}'. "
-                             "Una sola cuenta por canal para evitar spam. Para permitirlo: "
-                             "ALLOW_MULTIPLE_ACCOUNTS_SAME_CHANNEL=true en el archivo .env.")
         old = self.runners.get(account_id)
         if old and old.running:
             await old.stop()

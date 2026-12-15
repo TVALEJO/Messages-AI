@@ -316,23 +316,6 @@ def test_two_accounts_in_one_channel_do_not_repeat_each_other(settings):
     assert "uy qué golazo" in prov.calls[1][1]       # la segunda cuenta sabe lo que dijo la primera
 
 
-def test_same_channel_can_be_allowed(settings):
-    s = settings.model_copy(update={"allow_multiple_accounts_same_channel": True})
-    ctx, a = _ctx(s, FakeProvider([]), FakeKick())
-    b = ctx.db.upsert_account(2, "amigo", b"x")
-    for i in (a, b):
-        ctx.db.save_config(i, SessionConfig(channel_slug="mismo"))
-    mgr = SessionManager(ctx)
-
-    async def go():
-        await mgr.start(a)
-        await mgr.start(b)
-        assert mgr.runners[a].running and mgr.runners[b].running
-        await mgr.stop_all()
-
-    asyncio.run(go())
-
-
 def test_hourly_limit_tells_when_it_resumes_and_wakes_if_raised(settings, monkeypatch):
     import time
 
