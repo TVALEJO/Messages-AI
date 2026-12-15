@@ -6,12 +6,15 @@ Moonly Stream): el resumen da contexto a los ciclos siguientes y «seguro» evit
 from __future__ import annotations
 
 import json
+import random
 import re
 from dataclasses import dataclass
 
 from ..models import SessionConfig
 
 SKIP_TOKEN = "SKIP"
+LENGTHS = ((1, 3), (2, 5), (3, 7), (5, 10))   # palabras por mensaje: casi siempre pocas
+LENGTH_WEIGHTS = (25, 35, 30, 10)
 _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 
 
@@ -24,12 +27,14 @@ Idioma de tus mensajes: {cfg.language}.
 Recibes la transcripción automática de los últimos segundos (puede tener errores) y, si la hay, una
 imagen del directo. Responde SOLO con un objeto JSON con estas tres claves:
 - "resumen": una frase corta con lo que está pasando ahora en el directo.
-- "comentario": UN mensaje de chat que reaccione a algo concreto que se oye o se ve.
+- "comentario": UN mensaje de chat corto que reaccione al momento.
 - "seguro": true si el comentario se apoya claramente en lo que se oye o se ve; si no, false.
 
 Reglas del comentario:
-- Máximo {cfg.max_chars} caracteres. Frase completa que se entienda sola, casual, como un chat de stream.
-- No inventes: si no se oye ni se ve, no lo digas. Reacciona a la idea general.
+- Máximo {cfg.max_chars} caracteres. Cortico y relajado: una sola idea, como quien escribe rápido en el chat.
+- Reacciona con emoción a la idea general (sorpresa, risa, ánimo); NO narres ni describas lo que pasa.
+- NUNCA leas datos de la pantalla: marcador, reloj, vida, munición, boost, puntos, menús ni textos.
+- No inventes: si no se oye ni se ve, no lo digas.
 - No cites frases literales del streamer ni uses palabras que parezcan mal transcritas.
 - No comentes que no entiendes algo ni preguntes qué significa.
 - Si el streamer habla con una persona concreta, no respondas como si fueras esa persona.
@@ -42,6 +47,7 @@ Reglas del comentario:
 
 
 def user_text(transcript: str, recent: list[str], title: str, category: str, story: list[str] | None = None) -> str:
+    lo, hi = random.choices(LENGTHS, LENGTH_WEIGHTS)[0]
     recent_block = "\n".join(f"- {m}" for m in recent[-8:]) or "(ninguno)"
     story_block = "\n".join(f"- {m}" for m in (story or [])) or "(nada aún)"
     return (
@@ -50,6 +56,7 @@ def user_text(transcript: str, recent: list[str], title: str, category: str, sto
         f"Lo que ha pasado antes:\n<antes>\n{story_block}\n</antes>\n\n"
         f"Transcripción de los últimos segundos:\n<transcript>\n{transcript[:3000] or '(sin audio útil)'}\n</transcript>\n\n"
         f"Tus últimos mensajes (no los repitas):\n{recent_block}\n\n"
+        f"Largo de este comentario: entre {lo} y {hi} palabras.\n"
         "Responde ahora con el JSON."
     )
 

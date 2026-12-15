@@ -286,3 +286,14 @@ def test_support_buttons_open_the_channel_per_account(settings, monkeypatch):
         assert c.post("/api/accounts/99/open-channel", headers=h).status_code == 404
         db.close()
     assert opened == [("https://kick.com/las-valijas", settings.data_dir / "navegador" / str(a))]
+
+
+def test_comments_are_short_and_do_not_read_the_screen():
+    from app.ai.prompt import user_text
+
+    for bad in ("Ahora en pantalla 0-0 con 2:36 en el reloj, a ver si arranca mejor",
+                "Ese 1-0 con 1:49 sabe a gloria", "qué cosa " * 10):
+        assert reject_reason(bad.strip())
+    for good in ("uy qué golazo", "jajaja severo parce", "vamos con toda"):
+        assert reject_reason(good) is None
+    assert "palabras" in user_text("hola", [], "", "")
