@@ -17,9 +17,11 @@ class SessionConfig(BaseModel):
     channel_slug: str = ""
     min_interval_s: int = Field(default=120, ge=10, le=3600)
     max_interval_s: int = Field(default=300, ge=10, le=7200)
-    max_chars: int = Field(default=140, ge=10, le=500)
+    max_chars: int = Field(default=60, ge=10, le=500)
     personality: str = Field(
-        default="Espectador relajado y con humor, comenta jugadas concretas, nunca suena a bot.",
+        default=("Fan latinoamericano, colombiano, muy relajado y buena onda. Escribe cortico, casi todo en "
+                 "minúsculas y sin punto final. Usa de vez en cuando, sin exagerar, expresiones como parce, uy, "
+                 "severo, bacano, qué nota, de una."),
         max_length=1000,
     )
     language: str = Field(default="español", max_length=40)
