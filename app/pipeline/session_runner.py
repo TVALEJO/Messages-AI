@@ -85,6 +85,10 @@ class SessionRunner:
         self._last_note = key
         self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, status, reason)
 
+    @property
+    def _shared(self) -> RecentMemory:
+        return self.ctx.channel_memory.setdefault(self.cfg.channel_slug, RecentMemory())
+
     def _skip(self, reason: str, text: str = "") -> None:
         self.status.detail = reason
         self._note("skipped", reason, text)
@@ -267,7 +271,7 @@ class SessionRunner:
             self.status.detail = "Generando comentario"
             result = await self.ctx.provider.generate(
                 system_prompt(self.cfg),
-                user_text(transcript, self.memory.items(), self._channel.stream_title, self._channel.category,
+                user_text(transcript, list(dict.fromkeys(self.memory.items() + self._shared.items())), self._channel.stream_title, self._channel.category,
                           [f"hace {int((time.time() - t) // 60)} min: {x}" for t, x in self.story]),
                 cap.frame_b64,
             )
@@ -294,6 +298,9 @@ class SessionRunner:
                 return
             if self.memory.is_repetitive(text):
                 self._skip("Parecido a un mensaje anterior", text)
+                return
+            if self._shared.is_repetitive(text):
+                self._skip("Otra de tus cuentas ya dijo algo parecido", text)
                 return
 
             if self.cfg.require_approval:
@@ -336,6 +343,7 @@ class SessionRunner:
             raise
         self.limiter.record()
         self.memory.add(text)
+        self._shared.add(text)
         self.status.last_comment = text
         self.ctx.db.log_message(self.account_id, self.cfg.channel_slug, text, "sent")
         self._last_note = ""

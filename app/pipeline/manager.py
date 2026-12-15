@@ -12,6 +12,7 @@ from ..config import Settings
 from ..db import Database
 from ..media.transcribe import Transcriber
 from ..models import SessionConfig
+from .limits import RecentMemory
 from .session_runner import SessionRunner, start_of_today
 
 log = logging.getLogger(__name__)
@@ -27,6 +28,8 @@ class AppContext:
     transcriber: Transcriber | None
     provider: VisionProvider | None
     panic: bool = False
+    # Lo último enviado en cada canal por cualquiera de tus cuentas, para que no repitan lo mismo
+    channel_memory: dict[str, RecentMemory] = field(default_factory=dict)
 
 
 @dataclass
@@ -54,7 +57,8 @@ class SessionManager:
         other = self._conflict(account_id, cfg.channel_slug)
         if other:
             raise ValueError(f"La cuenta '{other}' ya comenta en '{cfg.channel_slug}'. "
-                             "Una sola cuenta por canal para evitar spam.")
+                             "Una sola cuenta por canal para evitar spam. Para permitirlo: "
+                             "ALLOW_MULTIPLE_ACCOUNTS_SAME_CHANNEL=true en el archivo .env.")
         old = self.runners.get(account_id)
         if old and old.running:
             await old.stop()
