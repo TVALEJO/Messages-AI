@@ -183,3 +183,16 @@ def test_old_ai_form_feeds_the_pool_without_duplicates(tmp_path):
         assert len(entries) == 1 and entries[0]["model"] == "m2"
         r = c.put("/api/setup/transcriber", headers=H, json={"transcriber": "nada"})
         assert r.status_code == 400
+
+
+def test_saved_image_model_is_replaced_at_startup(tmp_path, monkeypatch):
+    async def fake_detect(http, key, provider=None, base_url=""):
+        return detect.Detection(provider, "OpenRouter", "x/chat-flash", ["x/chat-flash"])
+
+    monkeypatch.setattr(detect, "detect", fake_detect)
+    s, client = _app(tmp_path)
+    k = s.token_encryption_key.get_secret_value()
+    pool.save(tmp_path, k, [pool.new_entry("openrouter", "sk-or-a", "google/gemini-nano-banana-3"),
+                            pool.new_entry("openrouter", "sk-or-b", "elegido/por-mi")])
+    with client as c:
+        assert [e["model"] for e in c.get("/api/ai/pool").json()["entries"]] == ["x/chat-flash", "elegido/por-mi"]

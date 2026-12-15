@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import wave
 from pathlib import Path
 from typing import Protocol
 
@@ -15,6 +16,21 @@ log = logging.getLogger(__name__)
 class Transcriber(Protocol):
     async def transcribe(self, audio: Path, seconds: int) -> tuple[str, float]:
         """Devuelve (texto, coste_usd)."""
+
+
+def load_wav(path: Path):
+    """Lee el WAV de la captura (PCM de 16 bits, 16 kHz, mono) como lo espera Whisper.
+
+    Así no se usa el lector de archivos de faster-whisper, que llama a PyAV con un argumento
+    (`metadata_errors`) que las versiones nuevas de PyAV ya no aceptan.
+    """
+    import numpy as np
+
+    with wave.open(str(path), "rb") as w:
+        if (w.getsampwidth(), w.getframerate(), w.getnchannels()) != (2, 16000, 1):
+            raise RuntimeError("El audio capturado no tiene el formato esperado (WAV 16 kHz mono)")
+        data = w.readframes(w.getnframes())
+    return np.frombuffer(data[:len(data) // 2 * 2], dtype="<i2").astype("float32") / 32768.0
 
 
 class NoTranscriber:
@@ -50,7 +66,10 @@ class LocalWhisper:
 
     def _run(self, audio: Path) -> str:
         model = self._load()
-        segments, _info = model.transcribe(str(audio), vad_filter=True, beam_size=1)
+        samples = load_wav(audio)
+        if not len(samples):
+            return ""
+        segments, _info = model.transcribe(samples, vad_filter=True, beam_size=1)
         return " ".join(seg.text.strip() for seg in segments).strip()
 
     async def transcribe(self, audio: Path, seconds: int) -> tuple[str, float]:
