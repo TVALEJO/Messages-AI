@@ -175,7 +175,7 @@ Desde el código no hay apps integradas: pon `KICK_CLIENT_ID`/`KICK_CLIENT_SECRE
    - **Añadir cuenta** abre el login de Kick en una ventana privada. Si no encuentra ningún navegador compatible, copia el enlace para que lo pegues tú.
    - **Cerrar sesión** detiene la cuenta, revoca su acceso en Kick y **conserva su configuración**. **Volver a entrar** la reactiva sin perder nada.
    - **Eliminar cuenta** la quita de Messages AI y borra su configuración.
-2. En la vista de la cuenta: canal (slug), juego, idioma, personalidad, intervalos, longitud, límite por hora y presupuesto. Pulsa **Guardar**.
+2. En la vista de la cuenta: canal (pega su URL, por ejemplo `kick.com/mi-canal`, o su nombre), juego, idioma, personalidad, intervalos, longitud, límite por hora y presupuesto. Pulsa **Guardar**.
 3. **Activar**. Después la sesión espera un intervalo aleatorio entre el mínimo y el máximo.
 4. Con «Aprobar cada mensaje» verás el frame y el comentario propuesto: puedes **editarlo**, **enviarlo** o **descartarlo** (caduca a los 3 minutos).
 5. **PÁNICO** (o `Ctrl+Shift+X`) detiene todas las sesiones al instante.

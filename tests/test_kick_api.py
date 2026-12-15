@@ -85,3 +85,24 @@ def test_429_raises_with_retry_after(settings):
     with pytest.raises(KickAPIError) as ei:
         _run(settings, db, cipher, lambda k: k.send_chat(acc, 1, "x"))
     assert ei.value.status == 429 and ei.value.retry_after == 30
+
+
+@respx.mock
+def test_channel_with_underscore_is_found_by_its_hyphen_slug(settings):
+    db, cipher, acc = _setup(settings)
+
+    def reply(request):
+        found = request.url.params["slug"] == "las-valijas"
+        return httpx.Response(200, json={"data": [{"broadcaster_user_id": 7, "slug": "las-valijas"}] if found else []})
+
+    respx.get("https://api.kick.com/public/v1/channels").mock(side_effect=reply)
+    assert _run(settings, db, cipher, lambda k: k.get_channel(acc, "las_valijas")).slug == "las-valijas"
+    with pytest.raises(KickAPIError, match="no_existe|no-existe"):
+        _run(settings, db, cipher, lambda k: k.get_channel(acc, "no_existe"))
+
+
+@pytest.mark.parametrize("text", ["https://kick.com/las-valijas", "kick.com/Las-Valijas/", "@las-valijas",
+                                  "https://www.kick.com/las-valijas/videos?x=1", " LAS-VALIJAS "])
+def test_channel_accepts_url_or_name(text):
+    from app.models import SessionConfig
+    assert SessionConfig(channel_slug=text).channel_slug == "las-valijas"

@@ -619,7 +619,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if restart:
             await mgr().stop(account_id)
             await guard(mgr().start(account_id))
-        return {"ok": True, "restarted": restart}
+        return {"ok": True, "restarted": restart, "channel_slug": cfg.channel_slug}
 
     @app.put("/api/accounts/{account_id}/label")
     async def put_label(account_id: int, body: LabelBody):

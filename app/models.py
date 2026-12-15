@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 SLUG_RE = re.compile(r"^[A-Za-z0-9_\-]{1,25}$")  # la API admite slugs de hasta 25 caracteres
 
+_KICK_URL_RE = re.compile(r"^(https?://)?(www\.)?kick\.com/")
+
 
 class SessionConfig(BaseModel):
     """Configuración editable de una sesión (una por cuenta)."""
@@ -30,9 +32,11 @@ class SessionConfig(BaseModel):
     @field_validator("channel_slug")
     @classmethod
     def _slug(cls, v: str) -> str:
-        v = v.strip().lower().removeprefix("https://kick.com/").strip("/")
+        # Vale el nombre, @nombre o la URL del canal (con o sin https, www, /videos, ?parámetros...)
+        v = _KICK_URL_RE.sub("", v.strip().lower()).lstrip("@")
+        v = re.split(r"[/?#]", v, maxsplit=1)[0]
         if v and not SLUG_RE.match(v):
-            raise ValueError("Slug inválido (solo letras, números, _ y -, máx. 25)")
+            raise ValueError("Canal no válido: pega la URL del canal o su nombre (letras, números, _ y -, máx. 25)")
         return v
 
     @model_validator(mode="after")
