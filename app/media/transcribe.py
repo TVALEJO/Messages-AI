@@ -179,7 +179,7 @@ class AutoTranscriber:
         self._rest: dict[int, float] = {}   # posición -> hasta cuándo descansa
 
     async def prepare(self) -> None:
-        if not self._clouds:
+        if not self._clouds and hasattr(self._local, "prepare"):
             await self._local.prepare()
 
     async def transcribe(self, audio: Path, seconds: int) -> tuple[str, float]:
@@ -217,10 +217,12 @@ def _cloud_transcribers(s: Settings, entries: list[dict], auto: bool) -> list[tu
 
 
 def build_transcriber(s: Settings, entries: list[dict] | None = None, auto: bool = True) -> Transcriber:
+    local = LocalWhisper(s) if s.local_whisper else NoTranscriber()
     if s.transcriber == "auto":
-        return AutoTranscriber(_cloud_transcribers(s, entries or [], auto), LocalWhisper(s))
+        clouds = _cloud_transcribers(s, entries or [], auto)
+        return AutoTranscriber(clouds, local) if clouds or s.local_whisper else local
     if s.transcriber == "local":
-        return LocalWhisper(s)
+        return local
     if s.transcriber == "none":
         return NoTranscriber()
     return OpenAICompatTranscriber(s)

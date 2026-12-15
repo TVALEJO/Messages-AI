@@ -813,7 +813,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             {"name": p.name, "label": p.label, "local": p.local, "default_model": ""}
             for p in PRESETS.values()]
         out["transcribers"] = [{"name": "auto", "label": "Automático (recomendado)"},
-                               {"name": "local", "label": f"Whisper en {'el servidor' if web else 'tu PC'} (gratis)"},
+                               {"name": "local", "label": "Whisper en tu PC (gratis)" if not web else
+                                "Whisper en el servidor (gratis)" if s.local_whisper else "Whisper local (aquí no cabe: sin audio)"},
                                {"name": "none", "label": "Sin audio (solo imagen)"}] + [
             {"name": p.name, "label": p.label} for p in PRESETS.values() if p.transcription]
         return out
@@ -1272,6 +1273,11 @@ def run() -> None:
     global _server
     s = get_settings()
     setup_logging(s.log_level, s.data_dir)
+    if os.environ.get("RAILWAY_ENVIRONMENT_NAME"):
+        if not s.web_mode:
+            raise SystemExit("Falta la dirección pública: en Railway, Settings > Networking > Generate Domain")
+        if not os.environ.get("RAILWAY_VOLUME_MOUNT_PATH"):
+            raise SystemExit("Falta el disco: en Railway añade un volumen montado en /data, o se perdería todo al reiniciar")
     if s.web_mode:
         if s.missing_kick() or not s.web_owner.strip():
             raise SystemExit("La versión web necesita WEB_OWNER (tu usuario de Kick), KICK_CLIENT_ID y KICK_CLIENT_SECRET")

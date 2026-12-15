@@ -260,3 +260,27 @@ def test_otra_app_de_kick_no_se_vincula(tmp_path):
     with web_client(ws) as c:
         r = c.post("/api/sync/token", headers=H, json={"code": "x", "verifier": "y", "kick_client_id": "otra"})
         assert r.status_code == 400 and re.search("otra app de Kick", r.text)
+
+
+def test_railway(tmp_path, monkeypatch):
+    from app import main
+    from app.media.transcribe import AutoTranscriber, NoTranscriber, build_transcriber
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_NAME", "production")
+    monkeypatch.setattr(main, "setup_logging", lambda *a: None)
+
+    def start_error(s):
+        monkeypatch.setattr(main, "get_settings", lambda: s)
+        with pytest.raises(SystemExit) as e:
+            main.run()
+        return str(e.value)
+    assert "Generate Domain" in start_error(make(tmp_path, "a", web_owner="yo"))
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "x.up.railway.app")
+    s = make(tmp_path, "b", web_owner="yo")
+    assert "/data" in start_error(s)
+    assert s.kick_redirect_uri == "https://x.up.railway.app/callback"
+    # sin Whisper local: el audio va por API o no va
+    auto = s.model_copy(update={"transcriber": "auto"})
+    assert isinstance(build_transcriber(auto), NoTranscriber)
+    assert isinstance(build_transcriber(s.model_copy(update={"transcriber": "local"})), NoTranscriber)
+    groq = ai_pool.new_entry("groq", "gsk_x", "m")
+    assert isinstance(build_transcriber(auto, [groq]), AutoTranscriber)
