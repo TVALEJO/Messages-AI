@@ -141,7 +141,7 @@ function makeAccount(a) {
     try { await api("POST", `/api/accounts/${id}/logout`); toast("Sesión cerrada.", "ok"); refresh(); } catch (e) { fail(e); }
   };
   $(".remove", v).onclick = async () => {
-    if (!confirm(`¿Eliminar la cuenta ${a.account.username} de Messages AI? Se revoca su acceso y se borra su configuración.`)) return;
+    if (!confirm(`¿Eliminar la cuenta ${a.account.username} de Messages AI? Se revoca su acceso y se borran su configuración y su cajón de claves.`)) return;
     try { await api("DELETE", `/api/accounts/${id}`); toast("Cuenta eliminada.", "ok"); show("welcome"); refresh(); } catch (e) { fail(e); }
   };
   $(".label-input", v).onchange = (ev) =>
@@ -167,8 +167,76 @@ function makeAccount(a) {
   $(".load-hist", v).onclick = () => loadHistory(id, v);
   $("#accList").append(nav); $("#accountViews").append(v);
   const rec = { nav, view: v, filled: false, pendKey: null };
-  accounts.set(id, rec); loadHistory(id, v);
+  accounts.set(id, rec); loadHistory(id, v); setupVault(id, v);
   return rec;
+}
+
+// ---------------- cajón de claves ----------------
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`${what}. Pega con Ctrl+V.`, "ok"); }
+  catch (e) { toast("El navegador no dejó copiar. Haz clic en la página y prueba otra vez.", "err"); }
+}
+
+function iconButton(ic, title, onclick) {
+  const b = el("button", "btn small ghost icon"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title);
+  b.append(icon(ic)); b.onclick = onclick; return b;
+}
+
+function setupVault(id, v) {
+  const url = `/api/accounts/${id}/vault`, form = $(".vault-form", v), list = $(".vault-list", v);
+  let editing = null;
+  const close = () => { form.reset(); form.classList.add("hidden"); editing = null; };
+  const open = (item) => {
+    form.reset(); editing = item ? item.id : null;
+    if (item) for (const k of ["title", "user", "note"]) form.elements[k].value = item[k];
+    form.elements.secret.placeholder = item && item.has_secret ? "Vacío: conservar la actual" : "";
+    form.classList.remove("hidden"); form.elements.title.focus();
+  };
+  const secret = async (item) => (await api("POST", `${url}/${item.id}/reveal`)).secret;
+  const load = async () => {
+    const items = await api("GET", url);
+    list.replaceChildren(...items.map((item) => {
+      const box = el("div", "vault-item"), head = el("div", "vault-line");
+      head.append(el("b", "", item.title || item.user || "Sin nombre"));
+      if (!item.broken) head.append(iconButton("edit", "Editar", () => open(item)));
+      head.append(iconButton("trash", "Borrar", async () => {
+        if (!confirm(`¿Borrar «${item.title || item.user || "Sin nombre"}» del cajón? No se puede recuperar.`)) return;
+        try { await api("DELETE", `${url}/${item.id}`); if (editing === item.id) close(); await load(); toast("Borrado del cajón.", "ok"); } catch (e) { fail(e); }
+      }));
+      box.append(head);
+      if (item.user) {
+        const line = el("div", "vault-line");
+        line.append(el("span", "val", item.user), button("Copiar", "small", () => copyText(item.user, "Correo copiado"), "copy"));
+        box.append(line);
+      }
+      if (item.has_secret) {
+        const line = el("div", "vault-line"), val = el("span", "val", "••••••••");
+        let timer = null;
+        const hide = () => { clearTimeout(timer); timer = null; val.textContent = "••••••••"; };
+        line.append(val,
+          iconButton("eye", "Ver u ocultar", async () => {
+            if (timer) return hide();
+            try { val.textContent = await secret(item); timer = setTimeout(hide, 15000); } catch (e) { fail(e); }
+          }),
+          button("Copiar", "small", async () => { try { await copyText(await secret(item), "Clave copiada"); } catch (e) { fail(e); } }, "copy"));
+        box.append(line);
+      }
+      if (item.note) box.append(el("p", "muted small", item.note));
+      return box;
+    }));
+  };
+  $(".vault-add", v).onclick = () => (form.classList.contains("hidden") || editing ? open(null) : close());
+  $(".vault-cancel", v).onclick = close;
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = readForm(form);
+    if (editing && !body.secret) body.secret = null;
+    try {
+      await api(editing ? "PUT" : "POST", editing ? `${url}/${editing}` : url, body);
+      close(); await load(); toast("Guardado en el cajón.", "ok");
+    } catch (e) { fail(e); }
+  };
+  load().catch(fail);
 }
 
 const LOG_TXT = { sent: "Enviado", skipped: "Sin comentar", pending: "Por aprobar", rejected: "Descartado", failed: "No enviado", error: "Error" };

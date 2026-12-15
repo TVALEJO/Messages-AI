@@ -252,6 +252,15 @@ label.switch { flex-direction: row; align-items: center; gap: 10px; cursor: poin
 .pend { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: var(--r16); background: var(--input); }
 .pend img { width: 100%; border-radius: var(--r12); }
 
+/* cajón de claves */
+.vault-list { display: flex; flex-direction: column; gap: 10px; }
+.vault-list:empty::before { content: "Todavía no hay nada guardado."; color: var(--text-2); font-size: 13px; }
+.vault-form { margin-bottom: 14px; }
+.vault-item { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: var(--r16); background: var(--input); }
+.vault-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vault-line b { flex: 1; min-width: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.vault-line .val { flex: 1; min-width: 0; font: 13px var(--mono); overflow-wrap: anywhere; }
+
 /* historial */
 .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
 .history:empty::before { content: "Sin mensajes todavía."; color: var(--text-2); font-size: 13px; }
