@@ -36,7 +36,29 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: python -m scripts.build_exe --require-kick
       - name: Autodiagnóstico
-        run: dist\MessagesAI.exe --selftest
+        shell: pwsh
+        run: |
+          $env:MESSAGESAI_SELFTEST_OUT = "$env:RUNNER_TEMP\selftest.txt"
+          $p = Start-Process dist\MessagesAI.exe --selftest -Wait -PassThru
+          Get-Content $env:MESSAGESAI_SELFTEST_OUT -Encoding utf8
+          if ($p.ExitCode -ne 0) { throw "El autodiagnóstico falló ($($p.ExitCode))" }
+      - name: El exe arranca sin ventana y se cierra desde el panel
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\run" | Out-Null
+          Copy-Item dist\MessagesAI.exe "$env:RUNNER_TEMP\run"
+          $env:PORT = "8499"; $env:MESSAGESAI_NO_BROWSER = "1"; $env:UPDATE_CHECK = "false"
+          $p = Start-Process "$env:RUNNER_TEMP\run\MessagesAI.exe" -PassThru
+          $ok = $false
+          foreach ($i in 1..60) {
+            try { $s = Invoke-RestMethod http://localhost:8499/api/status; $ok = $true; break } catch { Start-Sleep 2 }
+          }
+          Get-Content "$env:RUNNER_TEMP\run\data\logs\app.log" -Encoding utf8 -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "El exe no respondió" }
+          if (Get-Process MessagesAI | Where-Object { $_.MainWindowHandle -ne 0 }) { throw "El exe abrió una ventana" }
+          Invoke-RestMethod http://localhost:8499/api/exit -Method Post -Headers @{ "X-KC" = "1" } | Out-Null
+          if (-not $p.WaitForExit(30000)) { throw "El exe no se cerró" }
+          Write-Host "Arrancó v$($s.version), sin ventana, y se cerró bien"
       - name: Zip del código y SHA-256
         run: python -m scripts.package_release
       - name: Publicar en el Release

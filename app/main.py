@@ -19,13 +19,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from .ai import costs as ai_costs
 from .ai import detect as ai_detect
 from .ai import pool as ai_pool
 from .ai.providers import build_provider
 from .browser import open_private
 from .cloud import google
 from .cloud.sync import GoogleSync
-from . import user_settings
+from . import lifecycle, user_settings
 from .ai.presets import PRESETS
 from .config import RESOURCE_DIR, Settings, get_settings, load_settings
 from .crypto import TokenCipher
@@ -97,7 +98,7 @@ class AISetupBody(BaseModel):
     api_key: str = ""            # vacío = conservar la guardada
     model: str = ""
     base_url: str = ""
-    transcriber: str = "local"
+    transcriber: str = "auto"
     transcribe_api_key: str = ""
 
 
@@ -109,7 +110,7 @@ def _build_ai(s: Settings):
     provider = ai_pool.build(s, entries, auto) if entries else build_provider(s)
     if provider is None:
         return None, None
-    return provider, build_transcriber(s)
+    return provider, build_transcriber(s, entries, auto)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -157,6 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if gsync.linked:
             kick_sync()
         fix_task = asyncio.create_task(fix_image_models())
+        price_task = asyncio.create_task(load_prices())
         updater = Updater(s.update_repo, s.data_dir, BASE_DIR, kind=install_kind(FROZEN, BASE_DIR),
                           token=s.update_github_token.get_secret_value(), mode=s.update_mode,
                           beta=s.update_beta, interval_hours=s.update_interval_hours, enabled=s.update_check)
@@ -170,7 +172,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                  __version__, s.port, getattr(provider, "label", s.ai_provider),
                  provider.model if provider else "sin configurar", s.transcriber)
         yield
-        for t in (update_task, sync_task, fix_task):
+        for t in (update_task, sync_task, fix_task, price_task):
             if t and not t.done():
                 t.cancel()
         await state["mgr"].stop_all()
@@ -240,6 +242,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.error("La configuración de IA no es válida: %s", exc)
             provider, transcriber = None, None
         state["ctx"].settings, state["ctx"].provider, state["ctx"].transcriber = new, provider, transcriber
+
+    async def load_prices() -> None:
+        """Precios reales de OpenRouter, solo si hay alguna key suya en el pool."""
+        cur: Settings = state["ctx"].settings
+        entries, _ = ai_pool.load(cur.data_dir, cur.token_encryption_key.get_secret_value())
+        if not ai_costs.LIVE_PRICES and any(e["provider"] == "openrouter" for e in entries):
+            await ai_costs.load_openrouter_prices(state["ctx"].http)
 
     async def fix_image_models() -> None:
         """Hasta la v1.4.0 la detección podía elegir un modelo que genera imágenes: se cambia por uno de chat."""
@@ -402,7 +411,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                              "default_model": s.anthropic_model}] + [
             {"name": p.name, "label": p.label, "local": p.local, "default_model": ""}
             for p in PRESETS.values()]
-        out["transcribers"] = [{"name": "local", "label": "Whisper en tu PC (gratis)"},
+        out["transcribers"] = [{"name": "auto", "label": "Automático (recomendado)"},
+                               {"name": "local", "label": "Whisper en tu PC (gratis)"},
                                {"name": "none", "label": "Sin audio (solo imagen)"}] + [
             {"name": p.name, "label": p.label} for p in PRESETS.values() if p.transcription]
         return out
@@ -521,6 +531,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(400, f"No se pudo preparar la IA: {exc}")
         out = pool_save(entries)
+        await load_prices()
         log.info("Key añadida al pool: %s · %s", found.label, entry["model"])
         out.update(added=entry["id"], provider_label=found.label, model=entry["model"], models=found.models)
         return out
@@ -562,7 +573,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.put("/api/setup/transcriber")
     async def put_transcriber(body: TranscriberBody):
-        allowed = {"local", "none"} | {p.name for p in PRESETS.values() if p.transcription}
+        allowed = {"auto", "local", "none"} | {p.name for p in PRESETS.values() if p.transcription}
         if body.transcriber not in allowed:
             raise HTTPException(400, "Opción de audio desconocida")
         cur: Settings = ctx().settings
@@ -731,6 +742,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def message_log(account_id: int):
         return ctx().db.recent_messages(account_id, 50)
 
+    @app.post("/api/exit")
+    async def exit_app():
+        """Cierra la app desde el panel (el .exe no tiene ventana). El cierre detiene las sesiones."""
+        log.info("Cierre pedido desde el panel")
+        asyncio.get_running_loop().call_later(0.3, request_exit)
+        return {"ok": True}
+
     @app.post("/api/panic")
     async def panic():
         await mgr().panic()
@@ -775,7 +793,11 @@ def run() -> None:
         except Exception:  # noqa: BLE001
             pass
     _server = uvicorn.Server(uvicorn.Config(create_app(s), host=s.host, port=s.port, log_level="warning"))
-    _server.run()
+    lifecycle.started(s.data_dir)
+    try:
+        _server.run()
+    finally:
+        lifecycle.stopped(s.data_dir)
 
 
 if __name__ == "__main__":

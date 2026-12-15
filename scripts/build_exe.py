@@ -52,7 +52,7 @@ def _pyinstaller() -> None:
         "launcher.py",
         "--name", "MessagesAI",
         "--onefile",
-        "--console",            # ventana con los logs; cerrarla detiene el programa
+        "--windowed",           # sin ventana de consola; se cierra desde el panel (Ajustes)
         "--noconfirm",
         "--clean",
         "--paths", str(ROOT),

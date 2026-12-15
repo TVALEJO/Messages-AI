@@ -32,6 +32,7 @@ class AIResult:
     output_tokens: int
     model: str
     refused: bool = False
+    cost: float | None = None   # coste real en USD, si el proveedor lo devuelve (OpenRouter)
 
 
 class VisionProvider(Protocol):
@@ -155,7 +156,9 @@ class OpenAICompatProvider:
         u = getattr(resp, "usage", None)
         tin = getattr(u, "prompt_tokens", 0) or 0
         tout = getattr(u, "completion_tokens", 0) or 0
-        return AIResult(text, tin, tout, getattr(resp, "model", None) or self.model)
+        cost = getattr(u, "cost", None) if "openrouter.ai" in (self.base_url or "") else None
+        return AIResult(text, tin, tout, getattr(resp, "model", None) or self.model,
+                        cost=float(cost) if isinstance(cost, (int, float)) else None)
 
 
 def build_provider(s: Settings) -> VisionProvider:

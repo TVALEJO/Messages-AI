@@ -126,6 +126,7 @@ class SessionManager:
                 "next_run_in": max(0, int(st.next_run_at - time.time())) if st and st.next_run_at else None,
                 "pending": [p.model_dump() for p in st.pending] if st else [],
                 "sent_last_hour": self.ctx.db.sent_count_since(acc.id, time.time() - 3600),
+                "log_id": self.ctx.db.last_log_id(acc.id),
                 "cost_today": round(self.ctx.db.cost_since(today, acc.id), 4),
                 "estimate": costs.estimate_hourly(s, model, cfg.min_interval_s, cfg.max_interval_s,
                                                   min(cfg.max_per_hour, s.max_messages_per_hour_cap),
