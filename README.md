@@ -42,7 +42,7 @@ Herramienta local (corre en tu PC) que mira un directo de Kick, entiende lo que 
 └─────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Aislamiento entre sesiones:** cada `SessionRunner` tiene su propia cuenta, token, canal, prompt y memoria. Solo comparten el cliente HTTP y el modelo Whisper local, que está protegido con un lock. Además, por defecto **una cuenta no puede comentar en un canal donde ya comenta otra de tus cuentas** (`ALLOW_MULTIPLE_ACCOUNTS_SAME_CHANNEL=false`).
+**Aislamiento entre sesiones:** cada `SessionRunner` tiene su propia cuenta, token, canal, prompt y memoria. Solo comparten el cliente HTTP y el modelo Whisper local, que está protegido con un lock. Varias cuentas pueden comentar en el mismo canal: cada una ve lo que ya dijeron las demás para no repetirlo.
 
 ## Estructura de carpetas
 
@@ -226,7 +226,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Cubren PKCE y la URL de autorización, el cifrado, la validación de la config, el refresh automático (también tras un 401), el formato exacto de `POST /public/v1/chat`, el manejo de 429, el límite por hora, el presupuesto, la detección de repeticiones, el modo aprobación, el canal offline, la regla de una cuenta por canal, el pánico y la protección localhost/CSRF. No usan la red: Kick se simula con `respx` y la IA y la captura con dobles de prueba.
+Cubren PKCE y la URL de autorización, el cifrado, la validación de la config, el refresh automático (también tras un 401), el formato exacto de `POST /public/v1/chat`, el manejo de 429, el límite por hora, el presupuesto, la detección de repeticiones, el modo aprobación, el canal offline, varias cuentas en un mismo canal, el pánico y la protección localhost/CSRF. No usan la red: Kick se simula con `respx` y la IA y la captura con dobles de prueba.
 
 **Prueba manual recomendada** antes de dejarlo en automático:
 1. `streamlink --stream-url https://kick.com/<canal_en_directo> 480p,worst` debe imprimir una URL `https://…m3u8`.
@@ -307,7 +307,7 @@ Comentar automáticamente en canales de otras personas, sobre todo con varias cu
 
 - **Aprobación manual activada por defecto.**
 - Intervalos aleatorios con un **mínimo global** (`MIN_INTERVAL_FLOOR_SECONDS`, 30 s) y un **tope de mensajes por hora** (`MAX_MESSAGES_PER_HOUR_CAP`) que la interfaz no puede superar.
-- **Una sola cuenta tuya por canal** a la vez.
+- **Varias cuentas en un canal** no repiten lo que ya dijo otra. Usa solo cuentas tuyas o de personas que te han dado permiso, con intervalos amplios: Kick o el streamer pueden sancionar lo que parezca spam.
 - Memoria de los últimos 20 mensajes y descarte de los comentarios parecidos. El modelo indica si hay algo claro que comentar; si no, no se envía nada. El **Historial** de cada cuenta muestra el motivo de cada ciclo sin comentario.
 - Filtros: sin enlaces, menciones, petición de follows ni spam de emojis, y como máximo 500 caracteres o 2048 bytes (límites de Kick).
 - Si Kick responde **403** (ban, timeout, modo solo seguidores o solo subs), la sesión **se pausa sola**. Si responde **429**, espera lo que indique `Retry-After`.
