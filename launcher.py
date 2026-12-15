@@ -80,7 +80,23 @@ def selftest() -> int:
 
         assets = Path(faster_whisper.__file__).parent / "assets"
         assert any(assets.iterdir()), "faltan assets (VAD)"
-        return "OK"
+        # Recorre el camino real hasta el detector de voz (sin descargar el modelo de Whisper)
+        import tempfile
+        import wave
+
+        from faster_whisper.vad import get_speech_timestamps
+
+        from app.media.transcribe import load_wav
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "t.wav"
+            with wave.open(str(wav), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                w.writeframes(bytes(64000))
+            assert get_speech_timestamps(load_wav(wav)) == []
+        return "lectura de audio y detector de voz OK"
 
     check("faster-whisper (transcripción local)", _fw)
     check("anthropic SDK", lambda: __import__("anthropic").__version__)

@@ -156,6 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sync_task = asyncio.create_task(gsync.loop()) if gsync.available else None
         if gsync.linked:
             kick_sync()
+        fix_task = asyncio.create_task(fix_image_models())
         updater = Updater(s.update_repo, s.data_dir, BASE_DIR, kind=install_kind(FROZEN, BASE_DIR),
                           token=s.update_github_token.get_secret_value(), mode=s.update_mode,
                           beta=s.update_beta, interval_hours=s.update_interval_hours, enabled=s.update_check)
@@ -169,7 +170,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                  __version__, s.port, getattr(provider, "label", s.ai_provider),
                  provider.model if provider else "sin configurar", s.transcriber)
         yield
-        for t in (update_task, sync_task):
+        for t in (update_task, sync_task, fix_task):
             if t and not t.done():
                 t.cancel()
         await state["mgr"].stop_all()
@@ -239,6 +240,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.error("La configuración de IA no es válida: %s", exc)
             provider, transcriber = None, None
         state["ctx"].settings, state["ctx"].provider, state["ctx"].transcriber = new, provider, transcriber
+
+    async def fix_image_models() -> None:
+        """Hasta la v1.4.0 la detección podía elegir un modelo que genera imágenes: se cambia por uno de chat."""
+        cur: Settings = state["ctx"].settings
+        key = cur.token_encryption_key.get_secret_value()
+        for e in ai_pool.load(cur.data_dir, key)[0]:
+            if not ai_detect.generates_images(e.get("model", "")):
+                continue
+            try:
+                found = await ai_detect.detect(state["ctx"].http, e.get("key", ""), e["provider"], e.get("base_url", ""))
+            except ai_detect.KeyRejected as exc:
+                log.warning("No se pudo cambiar el modelo %s: %s", e["model"], exc)
+                continue
+            entries = ai_pool.load(cur.data_dir, key)[0]
+            now = next((x for x in entries if x["id"] == e["id"]), None)
+            if not now or now.get("model") != e["model"]:  # cambiado o borrado mientras tanto
+                continue
+            ai_pool.save(cur.data_dir, key, ai_pool.update(entries, e["id"], {"model": found.model}))
+            reload_ai()
+            log.info("Modelo %s (genera imágenes) cambiado por %s", e["model"], found.model)
 
     def ctx() -> AppContext:
         return state["ctx"]

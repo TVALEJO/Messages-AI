@@ -137,8 +137,13 @@ _NOT_CHAT = re.compile(
     re.I,
 )
 # «mini» como palabra propia: si no, también coincide con «gemini»
+_IMAGE_GEN = re.compile(r"banana|image|dall-e", re.I)
 _FAST = re.compile(r"flash|(?<!ge)mini|haiku|small|lite|fast|scout|turbo", re.I)
 _UNSTABLE = re.compile(r"preview|exp|beta|alpha|test", re.I)
+
+
+def generates_images(model: str) -> bool:
+    return bool(_IMAGE_GEN.search(model))
 
 
 def chat_models(models: list[ModelInfo]) -> list[ModelInfo]:
