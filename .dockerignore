@@ -1,0 +1,9 @@
+*
+!app
+!static
+!requirements.txt
+!run.py
+!launcher.py
+!.env.example
+**/__pycache__
+app/_kick_builtin.py

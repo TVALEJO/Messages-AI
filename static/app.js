@@ -2,17 +2,19 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const STATE_TXT = { stopped: "Detenida", starting: "Iniciando", running: "Activa", paused: "Pausada", error: "Error" };
-const TITLES = { welcome: "Inicio", ai: "APIs de IA", sync: "Sincronización", settings: "Ajustes" };
+const TITLES = { welcome: "Inicio", ai: "APIs de IA", sync: "Sincronización", connect: "Añadir cuenta", settings: "Ajustes" };
 const accounts = new Map(); // id -> {nav, view, filled, pendKey}
 let last = null, view = localStorage.getItem("view") || "welcome", offline = false, bootVersion = null;
 
 // ---------------- utilidades ----------------
+const isWeb = () => last?.web?.mode === "server";
 async function api(method, url, body) {
   const res = await fetch(url, {
     method, headers: { "Content-Type": "application/json", "X-KC": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && isWeb()) { location.href = "/entrar"; }
   if (!res.ok) { const e = new Error(data.detail || res.statusText); e.status = res.status; throw e; }
   return data;
 }
@@ -102,6 +104,7 @@ function show(name) {
   }
   if (name === "ai") loadAI().catch(fail);
   window.scrollTo({ top: 0 });
+  if (matchMedia("(max-width: 760px)").matches) $(".nav-item.active")?.scrollIntoView({ inline: "center", block: "nearest" });
 }
 for (const n of $$(".nav-item[data-view]")) n.onclick = () => show(n.dataset.view);
 document.addEventListener("click", (ev) => { const g = ev.target.closest("[data-go]"); if (g) show(g.dataset.go); });
@@ -109,6 +112,7 @@ $("#verChip").onclick = () => show("settings");
 
 // ---------------- cuentas ----------------
 async function loginPrivate() {
+  if (isWeb()) return show("connect");
   try {
     const r = await api("POST", "/api/accounts/login-private");
     if (r.opened) { toast(`Se abrió una ventana privada de ${r.browser}. Inicia sesión con la otra cuenta de Kick.`, "info"); return; }
@@ -120,6 +124,7 @@ async function loginPrivate() {
 $("#addAccount").onclick = () => {
   if (!last || !last.setup.kick_ready) return toast("Esta copia no trae la conexión con Kick integrada.", "err");
   // La primera cuenta usa el navegador normal; las demás, una ventana privada para no mezclar sesiones de Kick
+  if (isWeb()) return show("connect");
   if (!last.accounts.length) window.open("/login", "_blank", "noopener"); else loginPrivate();
 };
 
@@ -155,6 +160,11 @@ function makeAccount(a) {
     } catch (e) { flash($(".saved", v), "Error: " + e.message); }
   };
   for (const b of $$(".support", v)) b.onclick = async () => {
+    if (isWeb()) {  // directo, sin esperas: el móvil bloquea las ventanas que se abren más tarde
+      const slug = last.accounts.find(x => x.account.id === id)?.config.channel_slug;
+      if (!slug) return toast("Pon primero el canal de esta cuenta y guarda.", "err");
+      window.open("https://kick.com/" + encodeURIComponent(slug), "_blank", "noopener"); return;
+    }
     try {
       const r = await api("POST", `/api/accounts/${id}/open-channel`);
       if (!r.opened) window.open(r.url, "_blank", "noopener");
@@ -167,7 +177,7 @@ function makeAccount(a) {
   $(".load-hist", v).onclick = () => loadHistory(id, v);
   $("#accList").append(nav); $("#accountViews").append(v);
   const rec = { nav, view: v, filled: false, pendKey: null };
-  accounts.set(id, rec); loadHistory(id, v); setupVault(id, v);
+  accounts.set(id, rec); loadHistory(id, v); if (!isWeb()) setupVault(id, v);
   return rec;
 }
 
@@ -295,7 +305,7 @@ function renderAccount(a, rec, data) {
   $(".logout", v).classList.toggle("hidden", !a.logged_in);
   $(".next", v).textContent = a.running && a.next_run_in ? `Próximo ciclo en ${a.next_run_in} s` : (a.running ? "En marcha" : "Detenida");
   const err = $(".error", v); $(".error-text", v).textContent = a.last_error || ""; err.classList.toggle("hidden", !a.last_error);
-  $(".start", v).disabled = a.running || data.panic || !a.logged_in;
+  $(".start", v).disabled = a.running || data.panic || !a.logged_in || elsewhere(data.web);
   $(".stop", v).disabled = !a.running;
   const pb = $(".pause", v); pb.disabled = !a.running;
   const paused = a.state === "paused";
@@ -389,7 +399,7 @@ function makePoolRow(e) {
   input.onchange = () => { if (input.value.trim()) patch({ model: input.value.trim() }, "Modelo guardado."); };
   $(".del", row).onclick = async () => {
     const name = row.dataset.name;
-    if (!confirm(`¿Quitar «${name}» del pool? La key se borra de este PC.`)) return;
+    if (!confirm(`¿Quitar «${name}» del pool? La key se borra de Messages AI.`)) return;
     try { renderPool(await api("DELETE", `/api/ai/pool/${e.id}`)); toast("Key quitada del pool.", "ok"); refresh(); } catch (err) { fail(err); }
   };
   poolRows.set(e.id, row);
@@ -470,7 +480,7 @@ $("#audioForm").onsubmit = async (ev) => {
 
 // ---------------- sincronización ----------------
 function renderSync(g) {
-  $("#navSync").classList.toggle("hidden", !g.available);
+  $("#googleCard").classList.toggle("hidden", !g.available);
   $("#stepSync").classList.toggle("hidden", !g.available || g.linked);
   const box = $("#syncBody");
   const key = JSON.stringify([g.available, g.linked, g.email, g.last_sync, g.error]);
@@ -494,6 +504,93 @@ function renderSync(g) {
   );
   box.append(row);
 }
+
+// ---------------- tu web ----------------
+// Las cuentas comentan en un solo sitio: aquí o en el otro (PC <-> web)
+const elsewhere = (w) => (w.mode === "server" ? w.place === "pc" : w.place === "web");
+const busyBtn = (b, fn) => { b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { fail(e); } finally { b.disabled = false; refresh(); } }; return b; };
+
+function renderWeb(w) {
+  document.documentElement.dataset.mode = w.mode;
+  const away = elsewhere(w), server = w.mode === "server";
+  $("#placeBanner").classList.toggle("hidden", !away);
+  $("#placeBanner span").textContent = server ? "Tus cuentas comentan ahora desde el PC." : "Tus cuentas comentan ahora desde la web. Este PC puede estar apagado.";
+  const key = JSON.stringify([w.mode, w.place, w.linked, w.url, w.error, w.taking, w.last_sync && timeStr(w.last_sync), (w.devices || []).map(d => [d.id, d.name, timeStr(d.seen)])]);
+  const box = $("#webBody");
+  if (box.dataset.key === key || (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT")) return;
+  box.dataset.key = key; box.replaceChildren();
+  $("#webTitle").textContent = server ? "Esta web y tu PC" : "Tu web";
+  $("#webIntro").textContent = server ? "Cuentas, API keys y ajustes se mantienen iguales en los dos sitios."
+    : "Usa Messages AI desde el móvil y con el PC apagado. Entras con tu cuenta de Kick.";
+  (server ? webServer : webPC)(w, box);
+}
+
+function webPC(w, box) {
+  if (!w.linked) {
+    const f = el("form", "form"), l = el("label", "wide", "Dirección de tu web"), row = el("span", "input-row"), input = el("input");
+    input.placeholder = "https://mi-web.com"; input.name = "url"; input.autocomplete = "off"; input.spellcheck = false;
+    const b = el("button", "btn primary"); b.type = "submit"; b.append(icon("link"), document.createTextNode("Vincular"));
+    row.append(input, b); l.append(row);
+    f.append(l, el("p", "wide muted small", "Se copian tus cuentas, API keys y ajustes, y tus cuentas pasan a comentar desde la web. El cajón de claves se queda solo en este PC."));
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        const r = await api("POST", "/api/web/link", { url: input.value });
+        input.blur(); window.open(r.url, "_blank", "noopener");
+        toast("Entra con Kick en la pestaña que se abrió y pulsa «Vincular este PC».", "info");
+      } catch (e) { fail(e); }
+    };
+    box.append(f); return;
+  }
+  const when = w.last_sync ? timeStr(w.last_sync) : "pendiente";
+  box.append(el("p", w.error ? "err-text" : "", w.error ? `Error al sincronizar: ${w.error}` : `Vinculado con ${w.url.replace(/^https?:\/\//, "")}. Última sincronización: ${when}.`));
+  const row = el("div", "row wrap"), onWeb = w.place === "web";
+  const open = el("a", "btn primary"); open.href = w.url; open.target = "_blank"; open.rel = "noopener"; open.append(icon("link"), document.createTextNode("Abrir la web"));
+  row.append(open,
+    busyBtn(button(onWeb ? "Comentar desde este PC" : "Comentar desde la web", "", null, onWeb ? "play" : "cloud"), async () => {
+      await api("POST", "/api/web/place", { place: onWeb ? "pc" : "web" });
+      toast(onWeb ? "Tus cuentas comentan ahora desde este PC." : "Tus cuentas comentan ahora desde la web.", "ok");
+    }),
+    busyBtn(button("Sincronizar ahora", "", null, "refresh"), async () => { await api("POST", "/api/web/sync"); toast("Sincronizado.", "ok"); }),
+    busyBtn(button("Desvincular", "ghost", null, "logout"), async () => {
+      if (!confirm("¿Desvincular este PC? No se borra nada. Si tus cuentas comentan desde la web, seguirán allí: no las actives también aquí.")) return;
+      await api("POST", "/api/web/unlink");
+    }));
+  box.append(row);
+}
+
+function webServer(w, box) {
+  if (w.place === "pc") {
+    const row = el("div", "row wrap");
+    box.append(el("p", "", w.taking ? "Esperando a que el PC pare. Tarda unos segundos." : "Ahora comentan desde el PC."));
+    if (!w.taking) row.append(busyBtn(button("Comentar desde la web", "primary", null, "cloud"), () => api("POST", "/api/web/place", { place: "web" })));
+    box.append(row);
+  } else box.append(el("p", "", "Tus cuentas comentan desde aquí, aunque el PC esté apagado."));
+  const list = el("div", "dev-list");
+  for (const d of w.devices) {
+    const line = el("div", "vault-line");
+    line.append(el("span", "val", `${d.name} · visto a las ${timeStr(d.seen)}`), button("Quitar", "small ghost", async () => {
+      if (!confirm(`¿Quitar el acceso a «${d.name}»?`)) return;
+      try { await api("DELETE", `/api/web/devices/${d.id}`); refresh(); } catch (e) { fail(e); }
+    }, "x"));
+    list.append(line);
+  }
+  if (!w.devices.length) list.append(el("p", "muted small", "Ningún PC vinculado. En la app del PC: Sincronización, pega la dirección de esta web y pulsa «Vincular»."));
+  const out = el("div", "row wrap");
+  const bye = async (all) => { try { await api("POST", "/api/web/logout" + (all ? "?everywhere=true" : "")); } catch (e) { fail(e); } location.href = "/entrar"; };
+  out.append(button("Salir", "", () => bye(false), "logout"), button("Salir en todos los dispositivos", "ghost", () => bye(true), "logout"));
+  box.append(list, out);
+}
+
+$("#inviteBtn").onclick = async () => {
+  try {
+    const r = await api("POST", "/api/accounts/invite");
+    $("#inviteBox .val").textContent = r.url; $("#inviteBox").classList.remove("hidden");
+    $("#inviteShare").classList.toggle("hidden", !navigator.share);
+  } catch (e) { fail(e); }
+};
+$("#inviteCopy").onclick = () => navigator.clipboard.writeText($("#inviteBox .val").textContent).then(() => toast("Enlace copiado.", "ok")).catch(() => toast("No se pudo copiar. Mantén pulsado el enlace.", "err"));
+$("#inviteShare").onclick = () => navigator.share({ title: "Conecta tu cuenta de Kick", url: $("#inviteBox .val").textContent }).catch(() => {});
 
 // ---------------- actualizaciones ----------------
 const MODE_HELP = {
@@ -634,6 +731,7 @@ function render(data) {
   $("#kickWarn").classList.toggle("hidden", st.kick_ready);
   $("#stepAI").classList.toggle("done", st.ai_ready);
   $("#stepKick").classList.toggle("done", data.accounts.length > 0);
+  if (isWeb()) { $("#kickConnect").href = "/login"; $("#kickConnect").removeAttribute("target"); }
   $("#aiDot").classList.toggle("hidden", st.ai_ready);
   const keys = data.pool && data.pool.size > 1 ? ` · ${data.pool.size} keys${data.pool.auto ? "" : " (solo principal)"}` : "";
   $("#aiChip").textContent = st.ai_ready ? `${data.provider} · ${data.model}${keys}` : "IA sin configurar";
@@ -643,6 +741,7 @@ function render(data) {
   $("#panicBanner").classList.toggle("hidden", !data.panic);
   $("#verChip").textContent = "v" + data.version;
   renderSync(data.google);
+  renderWeb(data.web);
   renderUpdates(data.update);
 
   const seen = new Set();

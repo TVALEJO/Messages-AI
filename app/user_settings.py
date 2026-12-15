@@ -45,9 +45,17 @@ def load(data_dir: Path, key: str) -> dict[str, Any]:
     return out
 
 
+def replace(data_dir: Path, key: str, values: dict[str, Any]) -> None:
+    """Como save, pero lo que no viene en `values` se borra (p. ej. la última key del pool)."""
+    _write(data_dir, key, {}, values)
+
+
 def save(data_dir: Path, key: str, values: dict[str, Any]) -> None:
     """Actualiza solo las claves que vienen en `values` y conserva el resto."""
-    current = load(data_dir, key)
+    _write(data_dir, key, load(data_dir, key), values)
+
+
+def _write(data_dir: Path, key: str, current: dict[str, Any], values: dict[str, Any]) -> None:
     for k, v in values.items():
         if k in PLAIN_FIELDS or k in SECRET_FIELDS or k in TYPED_FIELDS:
             current[k] = v

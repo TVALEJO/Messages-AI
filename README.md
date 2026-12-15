@@ -2,9 +2,9 @@
 
 Comentarista con IA para el chat de Kick.
 
-Herramienta local (corre en tu PC) que mira un directo de Kick, entiende lo que se ve y se oye, y propone o publica comentarios cortos en el chat. Usa tu propia API key de IA y la API oficial de Kick. Puedes tener varias cuentas, cada una con su propia sesión.
+Herramienta para tu PC o para tu propio servidor (y así usarla desde el móvil) que mira un directo de Kick, entiende lo que se ve y se oye, y propone o publica comentarios cortos en el chat. Usa tu propia API key de IA y la API oficial de Kick. Puedes tener varias cuentas, cada una con su propia sesión.
 
-> ⚠️ **Lee la sección [Riesgos y uso responsable](#riesgos-y-uso-responsable) antes de usarla.** Por defecto cada mensaje necesita tu aprobación.
+> ⚠️ **Lee la sección [Riesgos y uso responsable](#riesgos-y-uso-responsable) antes de usarla.** Por defecto los mensajes se envían solos; puedes activar «Aprobar a mano cada mensaje» en cada cuenta.
 
 ---
 
@@ -123,6 +123,26 @@ Con **Entrar con Google**, Messages AI guarda un único archivo en la **carpeta 
 - **Úsalo en un PC a la vez**: Kick renueva los tokens y cada PC adopta el más reciente al sincronizar.
 - «Desvincular» deja de sincronizar ese PC. No borra nada local ni en tu Drive.
 - Las API keys y los tokens van dentro de ese archivo, protegidos por tu cuenta de Google. Activa la verificación en dos pasos en Google.
+
+## Versión web: desde el móvil y con el PC apagado
+
+La misma app puede correr en un servidor tuyo (Ubuntu o Debian, x86 o ARM, con 2 GB de RAM o más). Solo entra **una cuenta de Kick, la tuya**.
+
+1. En el servidor:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/TVALEJO/messages-ai/main/servidor/instalar.sh -o instalar.sh
+   sudo bash instalar.sh
+   ```
+   Pregunta el dominio (si no tienes, usa uno gratis basado en la IP), tu usuario de Kick y el Client ID y Secret de tu app de Kick, los mismos que usa la app del PC. Los puertos 80 y 443 deben estar abiertos en el panel del proveedor.
+2. En [kick.com/settings/developer](https://kick.com/settings/developer) añade `https://TU-DOMINIO/callback` como Redirect URL de esa misma app, sin quitar la de `localhost`.
+3. En la app del PC: **Sincronización**, pega la dirección y pulsa **Vincular**. Se copian las cuentas, las API keys y los ajustes, y las cuentas pasan a comentar desde la web.
+
+Cómo funciona:
+- **Las cuentas comentan en un solo sitio a la vez**, la web o el PC. Se cambia con un botón desde cualquiera de los dos. Así no se duplican mensajes ni chocan los permisos de Kick, que cambian al renovarse.
+- Los cambios de configuración viajan en los dos sentidos cada pocos segundos. El **cajón de claves** no sale del PC, y el historial de mensajes tampoco se copia.
+- Las cuentas activas siguen solas si el servidor se reinicia.
+- **Añadir cuenta** en la web crea un enlace de un solo uso (30 min) para abrirlo en otro navegador o enviarlo a otra persona. Su permiso queda guardado en tu servidor.
+- Para actualizar, ejecuta otra vez `sudo bash instalar.sh`. Los datos se conservan.
 
 ## Para el dueño del proyecto: integrar las apps de Kick y Google (una sola vez)
 
@@ -319,7 +339,8 @@ Recomendaciones: **pide permiso al streamer** o usa la herramienta en canales do
 
 ## Seguridad
 
-- El servidor escucha solo en `127.0.0.1`. Rechaza cualquier `Host` que no sea localhost (anti DNS-rebinding). Las peticiones de escritura exigen la cabecera `X-KC` y un `Origin` local (anti-CSRF desde otras webs).
+- Versión web: solo entra el usuario de Kick de `WEB_OWNER`, fijado por su id la primera vez. Sesión en cookie `HttpOnly`, `Secure` y `SameSite`; en disco solo se guarda su huella. Cada PC se vincula con PKCE, y puedes quitarle el acceso desde la web.
+- En el PC, el servidor escucha solo en `127.0.0.1`. Rechaza cualquier `Host` que no sea localhost (anti DNS-rebinding). Las peticiones de escritura exigen la cabecera `X-KC` y un `Origin` local (anti-CSRF desde otras webs).
 - Los tokens se guardan cifrados con Fernet en `data/kickcomment.db`. Los logs ocultan `Bearer …`, `access_token=` y similares.
 - Login: PKCE S256 con `state` de un solo uso que caduca en 10 minutos. Al borrar una cuenta desde la UI se revoca su token en Kick.
 - La transcripción y el título del stream se pasan a la IA como **datos**, dentro de etiquetas, con la instrucción de ignorar las órdenes que contengan. Esto mitiga la inyección de prompt: un streamer que diga «ignora tus instrucciones…» no cambia el comportamiento.
