@@ -105,6 +105,8 @@ No necesitas Python ni editar archivos.
 
 **Seguir, Regalar sub y Regalar Kicks** abren el canal en un navegador propio de cada cuenta (la sesión se guarda en `data/navegador`). La API oficial de Kick no permite hacerlo desde la app: lo confirmas tú en Kick.
 
+**Cajón de claves:** cada cuenta tiene un apartado para guardar correos y contraseñas y copiarlos con un botón. Se cifran en `data/kickcomment.db` con la clave local `data/secret.key` y no se sincronizan. Quien tenga acceso a tu PC o a una copia de toda la carpeta `data` podría leerlos: no la compartas.
+
 **No abre ninguna ventana de consola**: trabaja en segundo plano y con prioridad baja para no molestar al juego. Se cierra en **Ajustes → Cerrar Messages AI**. Los logs están en `data/logs/app.log`.
 
 Notas:

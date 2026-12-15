@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS session_configs (
     account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
     config_json TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS vault (       -- cajón de claves de cada cuenta (blob cifrado)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    blob BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS message_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id INTEGER NOT NULL,
@@ -127,6 +132,23 @@ class Database:
                 "ON CONFLICT(account_id) DO UPDATE SET config_json=excluded.config_json",
                 (account_id, cfg.model_dump_json()),
             )
+
+    # ---------- cajón de claves ----------
+    def vault_list(self, account_id: int) -> list[tuple[int, bytes]]:
+        with self._tx() as c:
+            rows = c.execute("SELECT id, blob FROM vault WHERE account_id=? ORDER BY id", (account_id,)).fetchall()
+        return [(int(r["id"]), bytes(r["blob"])) for r in rows]
+
+    def vault_save(self, account_id: int, blob: bytes, item_id: int | None = None) -> int:
+        with self._tx() as c:
+            if item_id is None:
+                return int(c.execute("INSERT INTO vault(account_id, blob) VALUES(?,?)", (account_id, blob)).lastrowid)
+            c.execute("UPDATE vault SET blob=? WHERE id=? AND account_id=?", (blob, item_id, account_id))
+            return item_id
+
+    def vault_delete(self, account_id: int, item_id: int) -> bool:
+        with self._tx() as c:
+            return c.execute("DELETE FROM vault WHERE id=? AND account_id=?", (item_id, account_id)).rowcount > 0
 
     # ---------- logs ----------
     def log_message(self, account_id: int, slug: str, text: str, status: str, detail: str = "") -> None:

@@ -54,6 +54,14 @@ class LabelBody(BaseModel):
     label: str
 
 
+class VaultBody(BaseModel):
+    """Una entrada del cajón de claves. `secret` None al editar = conservar la clave guardada."""
+    title: str = Field(default="", max_length=60)
+    user: str = Field(default="", max_length=200)
+    secret: str | None = Field(default=None, max_length=1000, repr=False)
+    note: str = Field(default="", max_length=500)
+
+
 class ApplyBody(BaseModel):
     stop_sessions: bool = False
 
@@ -700,6 +708,64 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Con la cuenta se va también la sesión de Kick guardada en su navegador propio
         shutil.rmtree(s.data_dir / "navegador" / str(account_id), ignore_errors=True)
         kick_sync()
+        return {"ok": True}
+
+    # ---------------- Cajón de claves (cifrado en la base de datos; no se sincroniza ni se registra) ----------------
+    def vault_items(account_id: int) -> dict[int, dict]:
+        if not ctx().db.get_account(account_id):
+            raise HTTPException(404, "Cuenta no encontrada")
+        out = {}
+        for i, blob in ctx().db.vault_list(account_id):
+            try:
+                out[i] = state["cipher"].decrypt_json(blob)
+            except ValueError:
+                out[i] = {"title": "No se puede leer", "note": "Se guardó con otra clave local", "broken": True}
+        return out
+
+    def vault_item(account_id: int, item_id: int) -> dict:
+        item = vault_items(account_id).get(item_id)
+        if item is None:
+            raise HTTPException(404, "Esa clave ya no está en el cajón")
+        return item
+
+    @app.get("/api/accounts/{account_id}/vault")
+    async def get_vault(account_id: int):
+        """La lista nunca lleva las contraseñas: se piden una a una al copiar o ver."""
+        return [{"id": i, "title": e.get("title", ""), "user": e.get("user", ""), "note": e.get("note", ""),
+                 "has_secret": bool(e.get("secret")), "broken": e.get("broken", False)}
+                for i, e in vault_items(account_id).items()]
+
+    @app.post("/api/accounts/{account_id}/vault")
+    async def add_vault(account_id: int, body: VaultBody):
+        items = vault_items(account_id)
+        if not (body.user.strip() or body.secret):
+            raise HTTPException(400, "Escribe al menos el correo o la clave")
+        if len(items) >= 50:
+            raise HTTPException(400, "El cajón admite como máximo 50 entradas por cuenta")
+        data = {"title": body.title.strip(), "user": body.user.strip(), "secret": body.secret or "", "note": body.note.strip()}
+        return {"id": ctx().db.vault_save(account_id, state["cipher"].encrypt_json(data))}
+
+    @app.put("/api/accounts/{account_id}/vault/{item_id}")
+    async def edit_vault(account_id: int, item_id: int, body: VaultBody):
+        old = vault_item(account_id, item_id)
+        if old.get("broken"):
+            raise HTTPException(400, "Esta entrada no se puede leer: bórrala y créala de nuevo")
+        data = {"title": body.title.strip(), "user": body.user.strip(), "note": body.note.strip(),
+                "secret": old.get("secret", "") if body.secret is None else body.secret}
+        if not (data["user"] or data["secret"]):
+            raise HTTPException(400, "Escribe al menos el correo o la clave")
+        ctx().db.vault_save(account_id, state["cipher"].encrypt_json(data), item_id)
+        return {"ok": True}
+
+    @app.post("/api/accounts/{account_id}/vault/{item_id}/reveal")
+    async def reveal_vault(account_id: int, item_id: int):
+        return JSONResponse({"secret": vault_item(account_id, item_id).get("secret", "")},
+                            headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/accounts/{account_id}/vault/{item_id}")
+    async def delete_vault(account_id: int, item_id: int):
+        if not ctx().db.vault_delete(account_id, item_id):
+            raise HTTPException(404, "Esa clave ya no está en el cajón")
         return {"ok": True}
 
     @app.post("/api/accounts/{account_id}/open-channel")
