@@ -201,7 +201,7 @@ class SessionRunner:
             return
 
         self.status.detail = "Consultando canal"
-        self._channel = await self.ctx.kick.get_channel(self.account_id, self.cfg.channel_slug)
+        self._channel = await self._load_channel()
         self.status.is_live = self._channel.is_live
         if not self._channel.is_live and self.cfg.skip_if_not_live:
             self.status.detail = "El canal no está en directo"
@@ -254,13 +254,24 @@ class SessionRunner:
         finally:
             cap.cleanup()
 
+    async def _load_channel(self) -> ChannelInfo:
+        """Consulta el canal y, si Kick lo conoce con otro slug, lo corrige en la configuración."""
+        ch = await self.ctx.kick.get_channel(self.account_id, self.cfg.channel_slug)
+        slug = ch.slug.lower()
+        if slug != self.cfg.channel_slug:
+            log.info("[%s] canal corregido: %s -> %s", self.username, self.cfg.channel_slug, slug)
+            self.cfg = self.cfg.model_copy(update={"channel_slug": slug})
+            self.ctx.db.save_config(self.account_id, self.cfg)
+            self._capturer = StreamCapturer(self.ctx.settings, slug)
+        return ch
+
     async def _send(self, text: str) -> None:
         if self.ctx.panic:
             raise RuntimeError("Pánico activo: no se envía nada")
         if not self.limiter.allowed():
             raise RuntimeError("Límite por hora alcanzado")
         if self._channel is None:
-            self._channel = await self.ctx.kick.get_channel(self.account_id, self.cfg.channel_slug)
+            self._channel = await self._load_channel()
         try:
             await self.ctx.kick.send_chat(self.account_id, self._channel.broadcaster_user_id, text)
         except KickAPIError as exc:

@@ -118,15 +118,21 @@ class KickClient:
         return int(data[0]["user_id"]), str(data[0]["name"])
 
     async def get_channel(self, account_id: int, slug: str) -> ChannelInfo:
-        body = await self._request(account_id, "GET", "/channels", params={"slug": slug})
-        data = body.get("data") or []
+        # El nombre puede llevar "_" y la URL del canal "-" (las_valijas -> kick.com/las-valijas)
+        data: list = []
+        for candidate in dict.fromkeys((slug, slug.replace("_", "-"))):
+            body = await self._request(account_id, "GET", "/channels", params={"slug": candidate})
+            data = body.get("data") or []
+            if data:
+                slug = candidate
+                break
         if not data:
-            raise KickAPIError(404, f"Canal '{slug}' no encontrado")
+            raise KickAPIError(404, f"Canal '{slug}' no encontrado. Copia la URL del canal desde Kick y pégala en «Canal»")
         ch = data[0]
         stream = ch.get("stream") or {}
         return ChannelInfo(
             broadcaster_user_id=int(ch["broadcaster_user_id"]),
-            slug=ch.get("slug", slug),
+            slug=ch.get("slug") or slug,
             is_live=bool(stream.get("is_live")),
             category=(ch.get("category") or {}).get("name", ""),
             stream_title=ch.get("stream_title", ""),

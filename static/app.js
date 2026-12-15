@@ -150,6 +150,7 @@ function makeAccount(a) {
     ev.preventDefault();
     try {
       const r = await api("PUT", `/api/accounts/${id}/config`, readForm(ev.target));
+      ev.target.channel_slug.value = r.channel_slug; rec.slug = r.channel_slug;
       flash($(".saved", v), r.restarted ? "Guardado. Sesión reiniciada." : "Guardado.");
     } catch (e) { flash($(".saved", v), "Error: " + e.message); }
   };
@@ -194,7 +195,10 @@ function renderPending(a, v) {
 
 function renderAccount(a, rec, data) {
   const v = rec.view, nav = rec.nav, acc = a.account;
-  if (!rec.filled) { fillForm($("form.cfg", v), a.config); $(".label-input", v).value = acc.label || ""; rec.filled = true; }
+  if (!rec.filled) { fillForm($("form.cfg", v), a.config); $(".label-input", v).value = acc.label || ""; rec.filled = true; rec.slug = a.config.channel_slug; }
+  // El servidor puede corregir el canal (URL pegada, "_" por "-"): se refleja en el campo
+  const ch = $("form.cfg", v).channel_slug;
+  if (rec.slug !== a.config.channel_slug && document.activeElement !== ch) { ch.value = rec.slug = a.config.channel_slug; }
   for (const av of [$(".avatar", v), $(".avatar", nav)]) av.textContent = initial(acc.username);
   $(".username", v).textContent = acc.username;
   $(".acc-name", nav).textContent = acc.username;

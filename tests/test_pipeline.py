@@ -134,3 +134,16 @@ def test_one_account_per_channel_and_panic(settings):
             await mgr.start(acc1)
 
     asyncio.run(go())
+
+
+def test_session_adopts_the_real_channel_slug(settings):
+    class HyphenKick(FakeKick):
+        async def get_channel(self, account_id, slug):
+            return ChannelInfo(123, "las-valijas", True, "", "")
+
+    ctx, acc = _ctx(settings, FakeProvider([]), HyphenKick())
+    r = SessionRunner(ctx, acc, "mc_account", SessionConfig(channel_slug="las_valijas", max_chars=99))
+    asyncio.run(r._load_channel())
+    assert r._capturer._slug == "las-valijas"  # el vídeo también se busca en la URL correcta
+    saved = ctx.db.get_config(acc)
+    assert saved.channel_slug == "las-valijas" and saved.max_chars == 99

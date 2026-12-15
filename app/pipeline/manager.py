@@ -38,7 +38,7 @@ class SessionManager:
         if self.ctx.settings.allow_multiple_accounts_same_channel:
             return None
         for r in self.runners.values():
-            if r.account_id != account_id and r.running and r.cfg.channel_slug == slug:
+            if r.account_id != account_id and r.running and r.cfg.channel_slug.replace("_", "-") == slug.replace("_", "-"):
                 return r.username
         return None
 
