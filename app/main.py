@@ -477,7 +477,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return HTMLResponse(_page(
                 "Esta copia no puede conectar con Kick",
                 "No trae la app de Kick integrada. Descarga MessagesAI.exe desde "
-                "github.com/TVALEJO/messages-ai/releases/latest."), 503)
+                "github.com/TVALEJO/Messages-AI/releases/latest."), 503)
         return to_kick("add")
 
     def to_kick(kind: str, scope: str = "", invite: str = ""):
