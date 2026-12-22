@@ -99,9 +99,19 @@ def test_solo_entra_el_dueno(tmp_path):
         # con sesión siguen valiendo las defensas contra otras webs, y lo del PC no existe
         assert c.post("/api/panic").status_code == 403
         assert c.post("/api/panic", headers={**H, "Origin": "https://evil.com"}).status_code == 403
-        for path in ("/api/exit", "/api/accounts/1/vault", "/api/accounts/login-private"):
+        for path in ("/api/exit", "/api/accounts/login-private"):
             assert c.post(path, headers=H, json={}).status_code == 403
         assert c.get("/api/sync").status_code == 401                   # la cookie no vale para lo del PC
+
+        # el cajón de la web es solo del dueño, va cifrado y no viaja en la sincronización
+        acc = add_account(s, 50, "cuenta")
+        vault = f"/api/accounts/{acc}/vault"
+        item = c.post(vault, headers=H, json={"title": "Kick", "user": "a@b.c", "secret": "CLAVE-WEB"}).json()["id"]
+        assert "CLAVE-WEB" not in c.get(vault).text
+        assert c.post(f"{vault}/{item}/reveal", headers=H).json()["secret"] == "CLAVE-WEB"
+        assert c.post(f"{vault}/{item}/reveal").status_code == 403
+        assert TestClient(c.app, base_url=URL).get(vault).status_code == 401
+        assert b"CLAVE-WEB" not in b"".join(p.read_bytes() for p in s.data_dir.glob("*") if p.is_file())
 
         # la sesión no está en claro en el disco y se puede cerrar
         assert c.cookies["__Host-mai"] not in (s.data_dir / "web.json").read_text()

@@ -12,13 +12,15 @@ import logging
 import shutil
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from ..config import Settings
 
 log = logging.getLogger(__name__)
 
+SHARE_S = 25  # las cuentas del mismo canal reutilizan una captura así de reciente
 URL_TTL_S = 15 * 60  # las URLs firmadas de IVS caducan; re-resolvemos periódicamente
 
 
@@ -32,12 +34,27 @@ class Capture:
     frame_jpeg: bytes | None
     seconds: int
     workdir: Path | None
+    at: float = field(default_factory=time.time)
+    users: int = 1  # cuántos la están usando: los archivos se borran cuando termina el último
+    _text: str | None = None
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     @property
     def frame_b64(self) -> str | None:
         return base64.standard_b64encode(self.frame_jpeg).decode() if self.frame_jpeg else None
 
+    async def transcribe(self, transcriber) -> tuple[str, float]:
+        """Transcribe una sola vez aunque la usen varias cuentas; el coste es de la primera."""
+        async with self._lock:
+            if self._text is not None:
+                return self._text, 0.0
+            self._text, cost = await transcriber.transcribe(self.audio_path, self.seconds)
+            return self._text, cost
+
     def cleanup(self) -> None:
+        self.users -= 1
+        if self.users > 0:
+            return
         # Seguridad: solo se borran carpetas temporales propias (data/tmp/<slug>_xxxx).
         if self.workdir is not None and self.workdir.parent.name == "tmp" and self.workdir.is_dir():
             shutil.rmtree(self.workdir, ignore_errors=True)
@@ -56,6 +73,10 @@ async def _run(cmd: list[str], timeout: float) -> tuple[int, str, str]:
         proc.kill()
         await proc.wait()
         raise CaptureError(f"'{Path(cmd[0]).name}' tardó más de {timeout:.0f}s") from None
+    except asyncio.CancelledError:  # se detuvo la cuenta: que no quede el proceso suelto
+        if proc.returncode is None:
+            proc.kill()
+        raise
     return proc.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
 
 
@@ -170,3 +191,58 @@ class StreamCapturer:
             seconds=sec,
             workdir=workdir,
         )
+
+
+class SharedCapturer:
+    """Un canal: las cuentas que lo piden a la vez (o poco después) comparten la misma captura."""
+
+    def __init__(self, slug: str, source, turns: asyncio.Semaphore) -> None:
+        self._slug, self._source, self._turns = slug, source, turns
+        self._last: Capture | None = None
+        self._task: asyncio.Task | None = None
+        self._waiting = 0
+
+    async def capture(self, want_audio: bool = True) -> Capture:
+        if self._last and time.time() - self._last.at < SHARE_S:
+            self._last.users += 1
+            return self._last
+        if self._task is None or self._task.done():
+            self._task, self._waiting = asyncio.create_task(self._grab(want_audio)), 0
+        task = self._task
+        self._waiting += 1
+        try:
+            cap = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if self._task is task:
+                self._waiting -= 1
+                if self._waiting <= 0:  # ya no la espera nadie
+                    task.cancel()
+                    self._task = None
+            raise
+        cap.users += 1
+        return cap
+
+    async def _grab(self, want_audio: bool) -> Capture:
+        async with self._turns:
+            cap = await self._source.capture(want_audio=want_audio)
+        self._last = cap
+        asyncio.get_running_loop().call_later(SHARE_S, self._expire, cap)
+        return cap
+
+    def _expire(self, cap: Capture) -> None:
+        if self._last is cap:
+            self._last = None
+        cap.cleanup()
+
+
+class CaptureHub:
+    """Reparte las capturas: una por canal, y solo unos pocos canales a la vez (cada ffmpeg ocupa memoria)."""
+
+    def __init__(self, parallel: int) -> None:
+        self._turns = asyncio.Semaphore(parallel)
+        self._channels: dict[str, SharedCapturer] = {}
+
+    def channel(self, slug: str, make: Callable[[], object]) -> SharedCapturer:
+        if slug not in self._channels:
+            self._channels[slug] = SharedCapturer(slug, make(), self._turns)
+        return self._channels[slug]

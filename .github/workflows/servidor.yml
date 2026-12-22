@@ -64,5 +64,40 @@ jobs:
           PY
           docker compose cp /tmp/captura.py app:/tmp/captura.py
           docker compose exec -T app python /tmp/captura.py $CANALES
+      - name: Memoria con 20 cuentas (capturas compartidas y por turnos)
+        if: inputs.canales != ''
+        env:
+          CANALES: ${{ inputs.canales }}
+        run: |
+          docker compose up -d --force-recreate app; sleep 8
+          cat > /tmp/medir.py <<'PY'
+          import asyncio, sys, time
+          from pathlib import Path
+          sys.path.insert(0, "/app")
+          from app.config import Settings
+          from app.media.capture import CaptureHub, StreamCapturer
+          cg = Path("/sys/fs/cgroup")
+          mb = lambda f: round(int((cg / f).read_text()) / 1e6)
+          cpu = lambda: int((cg / "cpu.stat").read_text().split()[1]) / 1e6
+          async def ronda(nombre, slugs):
+              s, hub = Settings(), CaptureHub(1)
+              t, c, top = time.time(), cpu(), [0]
+              async def vigila():
+                  while True:
+                      top[0] = max(top[0], mb("memory.current")); await asyncio.sleep(0.2)
+              v = asyncio.create_task(vigila())
+              r = await asyncio.gather(*(hub.channel(x, lambda x=x: StreamCapturer(s, x)).capture() for x in slugs), return_exceptions=True)
+              v.cancel()
+              bien = [x for x in r if not isinstance(x, BaseException)]
+              print(f"{nombre}: {len(bien)}/{len(slugs)} bien, {len({id(x) for x in bien})} capturas, {time.time()-t:.0f} s, CPU {cpu()-c:.1f} s, pico {top[0]} MB (servidor + prueba)")
+          async def main():
+              canales = sys.argv[1:]
+              print("en reposo:", mb("memory.current"), "MB")
+              await ronda("20 cuentas, mismo canal", canales[:1] * 20)
+              await ronda(f"20 cuentas, {len(canales)} canales", (canales * 20)[:20])
+          asyncio.run(main())
+          PY
+          docker compose cp /tmp/medir.py app:/tmp/medir.py
+          docker compose exec -T app python /tmp/medir.py $CANALES
       - if: failure()
         run: docker compose logs --tail 80
