@@ -1,3 +1,5 @@
+<p align="center"><img src="static/logo.png" width="120" alt="Logo de Messages AI"></p>
+
 # Messages AI
 
 Comentarista con IA para el chat de Kick.
@@ -91,7 +93,7 @@ kickcomment/
 
 No necesitas Python ni editar archivos.
 
-1. Descarga **`MessagesAI.exe`** desde [Releases](https://github.com/TVALEJO/messages-ai/releases/latest) y ponlo en una carpeta propia, por ejemplo `Documentos\MessagesAI` (ahí se guarda `data/`).
+1. Descarga **`MessagesAI.exe`** desde [Releases](https://github.com/TVALEJO/Messages-AI/releases/latest) y ponlo en una carpeta propia, por ejemplo `Documentos\MessagesAI` (ahí se guarda `data/`).
 2. Instala **ffmpeg**: `winget install Gyan.FFmpeg`, o copia `ffmpeg.exe` en la misma carpeta que `MessagesAI.exe`.
 3. **Doble clic en `MessagesAI.exe`**: se abre el panel en el navegador.
 4. En el panel:
@@ -130,7 +132,7 @@ La misma app puede correr en un servidor tuyo (Ubuntu o Debian, x86 o ARM, con 2
 
 1. En el servidor:
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/TVALEJO/messages-ai/main/servidor/instalar.sh -o instalar.sh
+   curl -fsSL https://raw.githubusercontent.com/TVALEJO/Messages-AI/main/servidor/instalar.sh -o instalar.sh
    sudo bash instalar.sh
    ```
    Pregunta el dominio (si no tienes, usa uno gratis basado en la IP), tu usuario de Kick y el Client ID y Secret de tu app de Kick, los mismos que usa la app del PC. Los puertos 80 y 443 deben estar abiertos en el panel del proveedor.
@@ -139,7 +141,7 @@ La misma app puede correr en un servidor tuyo (Ubuntu o Debian, x86 o ARM, con 2
 
 ### En Railway (gratis y sin tarjeta)
 
-1. En [railway.com](https://railway.com): **New Project** → **Deploy from GitHub repo** → `messages-ai`.
+1. En [railway.com](https://railway.com): **New Project** → **Deploy from GitHub repo** → `Messages-AI`.
 2. En el servicio: añade un **volumen** montado en `/data`, y en **Settings → Networking** pulsa **Generate Domain**.
 3. En **Variables**: `WEB_OWNER` (tu usuario de Kick), `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET` y `RAILWAY_RUN_UID=0` (para poder escribir en el volumen).
 4. Sigue con los pasos 2 y 3 de arriba: la Redirect URL en Kick y vincular el PC.
@@ -229,7 +231,7 @@ En **APIs de IA** puedes tener varias API keys a la vez (hasta 50), de uno o de 
 
 ## Actualizaciones
 
-Messages AI se actualiza desde las [Releases de GitHub](https://github.com/TVALEJO/messages-ai/releases). Se configura en **Ajustes → Actualizaciones**:
+Messages AI se actualiza desde las [Releases de GitHub](https://github.com/TVALEJO/Messages-AI/releases). Se configura en **Ajustes → Actualizaciones**:
 
 | Modo | Qué hace |
 |---|---|
