@@ -148,7 +148,8 @@ La dirección pública se detecta sola. Whisper local no cabe en el plan gratis:
 
 Cómo funciona:
 - **Las cuentas comentan en un solo sitio a la vez**, la web o el PC. Se cambia con un botón desde cualquiera de los dos. Así no se duplican mensajes ni chocan los permisos de Kick, que cambian al renovarse.
-- Los cambios de configuración viajan en los dos sentidos cada pocos segundos. El **cajón de claves** no sale del PC, y el historial de mensajes tampoco se copia.
+- Los cambios de configuración viajan en los dos sentidos cada pocos segundos. El **cajón de claves** no se sincroniza (la web tiene el suyo, cifrado en su disco), y el historial de mensajes tampoco se copia.
+- Las cuentas del mismo canal comparten la captura, y en Railway se abre un canal a la vez: así cabe en poca memoria.
 - Las cuentas activas siguen solas si el servidor se reinicia.
 - **Añadir cuenta** en la web crea un enlace de un solo uso (30 min) para abrirlo en otro navegador o enviarlo a otra persona. Su permiso queda guardado en tu servidor.
 - Para actualizar, ejecuta otra vez `sudo bash instalar.sh`. Los datos se conservan.

@@ -98,6 +98,7 @@ class Settings(BaseSettings):
     ytdlp_path: str = "yt-dlp"
     capture_seconds: int = Field(default=20, ge=5, le=60)
     stream_quality: str = "480p,360p,worst"
+    max_parallel_captures: int = Field(default=3, ge=1, le=20)  # canales abiertos a la vez; los demás esperan
 
     # --- Límites de seguridad globales (suelos que la UI no puede saltarse) ---
     min_interval_floor_seconds: int = Field(default=30, ge=10)
@@ -136,6 +137,8 @@ class Settings(BaseSettings):
             self.google_client_secret = SecretStr(kick_builtin.GOOGLE_CLIENT_SECRET)
         if os.environ.get("RAILWAY_ENVIRONMENT_NAME"):  # Railway: la dirección la pone él y Whisper no cabe
             self.local_whisper = False
+            if "max_parallel_captures" not in self.model_fields_set:
+                self.max_parallel_captures = 1  # cada ffmpeg ocupa memoria y aquí hay poca
             if not self.public_url and os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
                 self.public_url = "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"]
         if self.public_url:

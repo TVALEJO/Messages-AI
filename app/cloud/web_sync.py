@@ -2,7 +2,7 @@
 
 Las cuentas comentan en un solo sitio a la vez (`place`: "web" o "pc"): así no se duplican los
 mensajes ni se pisan los dos al renovar el permiso de Kick, que cambia en cada renovación.
-El cajón de claves no se sube nunca.
+El cajón de claves no se sincroniza: la web tiene el suyo aparte.
 """
 from __future__ import annotations
 

@@ -50,8 +50,8 @@ from .version import __version__
 
 log = logging.getLogger("kickcomment")
 STATIC_DIR = RESOURCE_DIR / "static"
-# En la web no existen: el cajón de claves no sale del PC y lo demás actúa sobre el propio PC
-PC_ONLY = re.compile(r"^/(google/|sync/callback|api/(exit$|update/|google/|settings/update$|accounts/login-private$|accounts/\d+/vault))")
+# En la web no existen: actúan sobre el propio PC
+PC_ONLY = re.compile(r"^/(google/|sync/callback|api/(exit$|update/|google/|settings/update$|accounts/login-private$))")
 PUBLIC = re.compile(r"^/(entrar(/kick)?$|callback$|static/|conectar/|api/sync/token$)")
 
 

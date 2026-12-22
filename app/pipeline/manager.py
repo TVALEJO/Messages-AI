@@ -10,6 +10,7 @@ from ..ai import costs
 from ..ai.providers import VisionProvider
 from ..config import Settings
 from ..db import Database
+from ..media.capture import CaptureHub
 from ..media.transcribe import Transcriber
 from ..models import SessionConfig
 from .limits import RecentMemory
@@ -30,6 +31,10 @@ class AppContext:
     panic: bool = False
     # Lo último enviado en cada canal por cualquiera de tus cuentas, para que no repitan lo mismo
     channel_memory: dict[str, RecentMemory] = field(default_factory=dict)
+    captures: CaptureHub = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.captures = CaptureHub(self.settings.max_parallel_captures)
 
 
 @dataclass

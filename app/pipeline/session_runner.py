@@ -1,7 +1,7 @@
 """Bucle de una sesión: captura -> transcripción -> IA -> filtros -> (aprobación) -> chat de Kick.
 
-Cada cuenta tiene su propio runner con su propio estado, memoria y límites: nada se comparte
-entre sesiones salvo el modelo Whisper local (protegido por lock) y el cliente HTTP.
+Cada cuenta tiene su propio runner con su propio estado, memoria y límites. Las cuentas del mismo
+canal comparten la captura y su transcripción; lo demás no se mezcla.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from ..ai import costs
 from ..ai.prompt import clean_output, parse_reply, system_prompt, user_text
 from ..kick.api import ChannelInfo, KickAPIError
 from ..kick.oauth import KickAuthError
-from ..media.capture import CaptureError, StreamCapturer
+from ..media.capture import CaptureError, SharedCapturer, StreamCapturer
 from ..models import PendingMessage, SessionConfig, SessionState
 from .filters import clean_transcript, reject_reason
 from .limits import HourlyLimiter, RecentMemory, next_delay
@@ -63,7 +63,7 @@ class SessionRunner:
         self._resume.set()
         self._wake = asyncio.Event()
         self._channel: ChannelInfo | None = None
-        self._capturer = StreamCapturer(ctx.settings, cfg.channel_slug)
+        self._capturer = self._capturer_for(cfg.channel_slug)
         cap = min(cfg.max_per_hour, ctx.settings.max_messages_per_hour_cap)
         now = time.time()
         history = [m["created_at"] for m in ctx.db.recent_messages(account_id, 200, "sent")
@@ -262,12 +262,12 @@ class SessionRunner:
 
         self.status.detail = "Capturando stream"
         cap = await self._capturer.capture(want_audio=s.transcriber != "none")
-        captured_at = time.time()
+        captured_at = cap.at
         try:
             transcript = ""
             if cap.audio_path:
                 self.status.detail = "Transcribiendo"
-                transcript, tcost = await self.ctx.transcriber.transcribe(cap.audio_path, cap.seconds)
+                transcript, tcost = await cap.transcribe(self.ctx.transcriber)
                 transcript = clean_transcript(transcript)
                 if tcost:
                     self.ctx.db.log_usage(self.account_id, "transcribe", tcost)
@@ -325,6 +325,9 @@ class SessionRunner:
         finally:
             cap.cleanup()
 
+    def _capturer_for(self, slug: str) -> SharedCapturer:
+        return self.ctx.captures.channel(slug, lambda: StreamCapturer(self.ctx.settings, slug))
+
     async def _load_channel(self) -> ChannelInfo:
         """Consulta el canal y, si Kick lo conoce con otro slug, lo corrige en la configuración."""
         ch = await self.ctx.kick.get_channel(self.account_id, self.cfg.channel_slug)
@@ -333,7 +336,7 @@ class SessionRunner:
             log.info("[%s] canal corregido: %s -> %s", self.username, self.cfg.channel_slug, slug)
             self.cfg = self.cfg.model_copy(update={"channel_slug": slug})
             self.ctx.db.save_config(self.account_id, self.cfg)
-            self._capturer = StreamCapturer(self.ctx.settings, slug)
+            self._capturer = self._capturer_for(slug)
         return ch
 
     async def _send(self, text: str) -> None:

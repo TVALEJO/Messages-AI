@@ -177,13 +177,13 @@ function makeAccount(a) {
   $(".load-hist", v).onclick = () => loadHistory(id, v);
   $("#accList").append(nav); $("#accountViews").append(v);
   const rec = { nav, view: v, filled: false, pendKey: null };
-  accounts.set(id, rec); loadHistory(id, v); if (!isWeb()) setupVault(id, v);
+  accounts.set(id, rec); loadHistory(id, v); setupVault(id, v);
   return rec;
 }
 
 // ---------------- cajón de claves ----------------
 async function copyText(text, what) {
-  try { await navigator.clipboard.writeText(text); toast(`${what}. Pega con Ctrl+V.`, "ok"); }
+  try { await navigator.clipboard.writeText(text); toast(`${what}.`, "ok"); }
   catch (e) { toast("El navegador no dejó copiar. Haz clic en la página y prueba otra vez.", "err"); }
 }
 
