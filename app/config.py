@@ -107,7 +107,7 @@ class Settings(BaseSettings):
 
     # --- Actualizaciones desde GitHub Releases (ver app/updates.py) ---
     update_check: bool = True                   # interruptor general (false = nunca consulta)
-    update_repo: str = "TVALEJO/messages-ai"    # owner/repo
+    update_repo: str = "TVALEJO/Messages-AI"    # owner/repo
     update_mode: Literal["auto", "ask", "off"] = "ask"   # Automático / Preguntar / Desactivado
     update_beta: bool = False                   # canal beta: incluye pre-releases
     update_interval_hours: float = Field(default=6.0, ge=1, le=168)

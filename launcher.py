@@ -139,7 +139,7 @@ def main() -> int:
     s = get_settings()
     if s.missing_kick():
         print("AVISO: esta copia no trae la app de Kick integrada. Descarga el .exe oficial desde\n"
-              "       https://github.com/TVALEJO/messages-ai/releases/latest")
+              "       https://github.com/TVALEJO/Messages-AI/releases/latest")
 
     url = f"http://localhost:{s.port}/"
     if _port_in_use(s.port):

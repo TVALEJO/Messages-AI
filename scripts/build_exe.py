@@ -52,6 +52,7 @@ def _pyinstaller() -> None:
         "launcher.py",
         "--name", "MessagesAI",
         "--onefile",
+        "--icon", str(ROOT / "static" / "logo.ico"),
         "--windowed",           # sin ventana de consola; se cierra desde el panel (Ajustes)
         "--noconfirm",
         "--clean",
