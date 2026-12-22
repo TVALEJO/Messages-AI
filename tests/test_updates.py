@@ -18,10 +18,10 @@ from app.config import Settings
 from app.main import create_app
 from app.updates import API_VERSION, Updater, UpdateError, is_newer, parse_sha256_file, parse_version
 
-REPO = "TVALEJO/messages-ai"
+REPO = "TVALEJO/Messages-AI"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 LIST = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
-DL = "https://github.com/TVALEJO/messages-ai/releases/download"
+DL = "https://github.com/TVALEJO/Messages-AI/releases/download"
 
 
 def run(coro):

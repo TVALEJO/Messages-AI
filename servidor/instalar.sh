@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Instala la versión web de Messages AI en un servidor Ubuntu o Debian (x86 o ARM).
-#   curl -fsSL https://raw.githubusercontent.com/TVALEJO/messages-ai/main/servidor/instalar.sh -o instalar.sh
+#   curl -fsSL https://raw.githubusercontent.com/TVALEJO/Messages-AI/main/servidor/instalar.sh -o instalar.sh
 #   sudo bash instalar.sh
 # Volver a ejecutarlo actualiza la app y conserva los datos.
 set -euo pipefail
@@ -14,7 +14,7 @@ apt-get install -y -qq git curl docker.io >/dev/null
 docker compose version >/dev/null 2>&1 || apt-get install -y -qq docker-compose-v2 docker-buildx >/dev/null
 
 echo "2/4 Descargando Messages AI..."
-if [ -d "$DIR/.git" ]; then git -C "$DIR" pull -q --ff-only; else git clone -q https://github.com/TVALEJO/messages-ai "$DIR"; fi
+if [ -d "$DIR/.git" ]; then git -C "$DIR" pull -q --ff-only; else git clone -q https://github.com/TVALEJO/Messages-AI "$DIR"; fi
 cd "$DIR"
 
 if [ ! -f .env ]; then

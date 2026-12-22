@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>Messages AI</title>
+<link rel="icon" type="image/png" href="/static/logo.png?v=__V__">
+<link rel="apple-touch-icon" href="/static/logo.png?v=__V__">
 <link rel="stylesheet" href="/static/style.css?v=__V__">
 <script>(function(){var t=localStorage.getItem("theme")||"system";if(t==="system")t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=t;})();</script>
 </head>
@@ -12,7 +14,6 @@
 <!-- Iconos propios: glifos de línea en cuadrícula de 24 px, trazo 1,8, puntas redondeadas, sin relleno -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M6.5 5h11A2.5 2.5 0 0 1 20 7.5v6.5a2.5 2.5 0 0 1-2.5 2.5H12l-4.5 3.5v-3.5h-1A2.5 2.5 0 0 1 4 14V7.5A2.5 2.5 0 0 1 6.5 5Z"/><path d="M12 8.2l.9 1.9 1.9.9-1.9.9-.9 1.9-.9-1.9-1.9-.9 1.9-.9Z"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.2-3.3 3.8-5 7-5s5.8 1.7 7 5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9Z"/><path d="M18.5 16v4M16.5 18h4"/></symbol>
@@ -50,7 +51,7 @@
 <div class="app">
   <aside class="side">
     <div class="brand">
-      <span class="tile t40"><svg><use href="#i-logo"/></svg></span>
+      <img class="app-logo t40" src="/static/logo.png?v=__V__" alt="">
       <div class="brand-text">
         <span class="brand-name">Messages AI</span>
         <button class="chip version mono" id="verChip" title="Novedades y actualizaciones">v__V__</button>
@@ -96,7 +97,7 @@
     <!-- Inicio -->
     <section class="view" id="view-welcome">
       <div class="card hero">
-        <span class="tile t52"><svg><use href="#i-logo"/></svg></span>
+        <img class="app-logo t52" src="/static/logo.png?v=__V__" alt="">
         <div>
           <h2>Bienvenido a Messages AI</h2>
           <p class="muted">Comentarios con IA en el chat de Kick, según lo que pasa en el directo. Tres pasos y listo.</p>
