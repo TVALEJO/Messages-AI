@@ -284,3 +284,46 @@ def test_railway(tmp_path, monkeypatch):
     assert isinstance(build_transcriber(s.model_copy(update={"transcriber": "local"})), NoTranscriber)
     groq = ai_pool.new_entry("groq", "gsk_x", "m")
     assert isinstance(build_transcriber(auto, [groq]), AutoTranscriber)
+
+
+def test_dos_pc_con_cuentas_distintas_se_juntan(tmp_path):
+    """Cada PC tiene sus cuentas y sus keys: al vincular los dos con la web no se pierde ninguna."""
+    ws = make(tmp_path, "web", public_url=URL, web_owner="yo")
+    pcs = []
+    for n, uids, keys in (("pc1", (1, 2), ("sk-1", "sk-comun")), ("pc2", (3, 4), ("sk-2", "sk-comun"))):
+        s = make(tmp_path, n, port=8421)
+        ids = [add_account(s, u, f"cuenta{u}", slug=f"canal{u}") for u in uids]
+        ai_pool.save(s.data_dir, s.token_encryption_key.get_secret_value(), [
+            {"id": f"{n}-{k}", "provider": "openai", "key": k, "model": "m", "enabled": True} for k in keys])
+        pcs.append((load_settings(_env_file=None, **s.model_dump(include={
+            "kick_client_id", "kick_client_secret", "data_dir", "token_encryption_key", "update_check", "port"})), ids))
+
+    names = lambda c: sorted(a["account"]["username"] for a in c.get("/api/status").json()["accounts"])
+    running = lambda c: sorted(a["account"]["username"] for a in c.get("/api/status").json()["accounts"] if a["running"])
+    with kick((7, "yo")) as router, web_client(ws) as web, \
+            TestClient(create_app(pcs[0][0]), base_url="http://localhost:8421") as pc1, \
+            TestClient(create_app(pcs[1][0]), base_url="http://localhost:8421") as pc2:
+        kick_login(web)
+        device = TestClient(web.app, base_url=URL)
+        device.portal = web.portal
+
+        def forward(req):
+            r = device.request(req.method, req.url.raw_path.decode(), content=req.content,
+                               headers={k: v for k, v in req.headers.items() if k in ("authorization", "x-kc", "content-type")})
+            return httpx.Response(r.status_code, content=r.content, headers={"content-type": "application/json"})
+        router.route(url__startswith=URL).mock(side_effect=forward)
+
+        for pc, (_, ids) in zip((pc1, pc2), pcs):
+            assert pc.post(f"/api/accounts/{ids[0]}/start", headers=H).status_code == 200
+            q = parse_qs(urlparse(pc.post("/api/web/link", headers=H, json={"url": "web.test"}).json()["url"]).query)
+            code = web.post("/api/link/approve", headers=H, json={"challenge": q["challenge"][0], "name": "PC"}).json()["code"]
+            r = pc.get("/sync/callback", params={"code": code, "state": q["state"][0]})
+            assert r.status_code == 200, r.text
+        assert pc1.post("/api/web/sync", headers=H).status_code == 200
+
+        for c in (web, pc1, pc2):
+            assert names(c) == ["cuenta1", "cuenta2", "cuenta3", "cuenta4"]
+        assert running(web) == ["cuenta1", "cuenta3"] and running(pc1) == running(pc2) == []
+    for s in (ws, pcs[0][0], pcs[1][0]):
+        entries, _ = ai_pool.load(s.data_dir, s.token_encryption_key.get_secret_value())
+        assert [e["key"] for e in entries] == ["sk-1", "sk-comun", "sk-2"]

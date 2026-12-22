@@ -5,8 +5,8 @@ Todo va en un único archivo JSON dentro de la carpeta privada de la app en su G
 Messages AI en otro PC y entrar con la misma cuenta de Google, se recupera todo.
 
 Reglas de fusión:
-- Primer enlace en un PC: se unen las cuentas locales y las de la nube; los ajustes de IA de la
-  nube ganan si existen (es "tu cuenta central").
+- Primer enlace en un PC: se unen las cuentas y las API keys locales y las de la nube; en los demás
+  ajustes gana la nube si existen (es "tu cuenta central").
 - Después: lo que cambias en este PC desde la última sincronización gana (borrar una cuenta,
   su etiqueta/configuración, los ajustes de IA); lo demás se toma de la nube, incluido lo que se
   borró en otro PC.
@@ -26,6 +26,7 @@ from typing import Awaitable, Callable
 import httpx
 
 from .. import user_settings
+from ..ai.pool import merge_settings
 from ..crypto import TokenCipher
 from ..db import Database
 from ..models import SessionConfig
@@ -153,6 +154,8 @@ class GoogleSync:
         settings_changed = False
         rs = remote.get("settings") or {}
         mine_settings = user_settings.load(self.data_dir, self.key)
+        if first and rs:
+            rs = merge_settings(rs, mine_settings)
         edited_here = not first and self._h(mine_settings) != self.state.get("settings_hash")
         if rs and rs != mine_settings and not edited_here:
             user_settings.replace(self.data_dir, self.key, rs)

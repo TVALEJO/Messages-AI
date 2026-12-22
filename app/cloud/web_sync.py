@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from ..ai.pool import merge_settings
 from .google import GoogleError
 from .sync import Conflict, GoogleSync
 
@@ -104,8 +105,7 @@ class WebSync(GoogleSync):
         mine = {a["kick_user_id"]: a for a in self.snapshot()["accounts"]}
         accounts = [{**a, **{k: mine[a["kick_user_id"]][k] for k in ("label", "config")}}
                     if a["kick_user_id"] in mine else a for a in snap["accounts"]]
-        has_settings = bool(self.snapshot()["settings"])
-        return {**snap, "accounts": accounts, "settings": {} if has_settings else snap["settings"]}
+        return {**snap, "accounts": accounts, "settings": merge_settings(self.snapshot()["settings"], snap["settings"])}
 
     async def _upload(self, token: str, snap: dict, meta: dict | None) -> dict:
         r = await self._call("PUT", "/api/sync", {"base": meta["modifiedTime"] if meta else "", "snapshot": snap})

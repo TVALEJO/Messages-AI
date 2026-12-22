@@ -74,13 +74,44 @@ def save(data_dir: Path, enc_key: str, entries: list[dict], auto: bool | None = 
     values: dict[str, Any] = {"ai_pool": entries}
     if auto is not None:
         values["ai_pool_auto"] = auto
+    user_settings.save(data_dir, enc_key, {**values, **_primary_values(entries)})
+
+
+def _primary_values(entries: list[dict]) -> dict[str, str]:
     primary = next((e for e in entries if e.get("enabled", True)), None)
-    if primary:
-        values.update(ai_provider=primary["provider"], ai_model=primary.get("model", ""),
-                      ai_base_url=primary.get("base_url", ""), ai_api_key=primary.get("key", ""))
-    else:
-        values.update(ai_api_key="")
-    user_settings.save(data_dir, enc_key, values)
+    if not primary:
+        return {"ai_api_key": ""}
+    return {"ai_provider": primary["provider"], "ai_model": primary.get("model", ""),
+            "ai_base_url": primary.get("base_url", ""), "ai_api_key": primary.get("key", "")}
+
+
+def _entries_in(raw: dict[str, Any]) -> list[dict]:
+    if "ai_pool" in raw:
+        return [e for e in raw["ai_pool"] or [] if isinstance(e, dict) and e.get("id") and e.get("provider")]
+    if raw.get("ai_api_key") and raw.get("ai_provider"):
+        return [new_entry(raw["ai_provider"], raw["ai_api_key"], raw.get("ai_model", ""), raw.get("ai_base_url", ""))]
+    return []
+
+
+def merge_settings(main: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    """Junta los ajustes de dos equipos: mandan los de `main` y se suman las keys de `extra` que falten."""
+    out = {**main}
+    if not main.get("transcriber"):  # proveedor, modelo y key van juntos: no se mezclan de dos equipos
+        out.update({k: v for k, v in extra.items() if k.startswith("transcribe")})
+    entries = _entries_in(main)
+    added = False
+    for e in _entries_in(extra):
+        try:
+            entries = add(entries, e)
+            added = True
+        except DuplicateKey:
+            pass
+        except PoolError:
+            log.warning("El pool está lleno: no caben todas las keys de este equipo")
+            break
+    if added:
+        out.update({"ai_pool": entries, **_primary_values(entries)})
+    return out
 
 
 def migrate(data_dir: Path, enc_key: str) -> bool:
