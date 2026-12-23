@@ -21,7 +21,7 @@ from ..kick.oauth import KickAuthError
 from ..media.capture import CaptureError, SharedCapturer, StreamCapturer
 from ..models import PendingMessage, SessionConfig, SessionState
 from .filters import clean_transcript, reject_reason
-from .limits import HourlyLimiter, RecentMemory, next_delay
+from .limits import HourlyLimiter, RecentMemory, in_schedule, next_delay
 
 if TYPE_CHECKING:
     from .manager import AppContext
@@ -181,9 +181,18 @@ class SessionRunner:
                 await self._handle_kick_error(exc)
             except KickAuthError as exc:
                 self._fail(f"Auth: {exc}")
+                self.ctx.notify(f"auth:{self.account_id}", f"La cuenta «{self.username}» se ha desconectado de Kick y ya no "
+                                "comenta. Entra en el panel y pulsa «Volver a entrar».", 60)
                 return
             except Exception as exc:  # noqa: BLE001 - registramos y seguimos con backoff
                 self._errors += 1
+                stage = self.status.detail
+                if self._errors == 3 and stage.startswith("Generando"):
+                    self.ctx.notify("ia", "La IA lleva varios fallos seguidos: puede ser el saldo o el límite de tus "
+                                    "keys. Revísalas en «APIs de IA». Se sigue intentando.")
+                elif self._errors == 3 and stage.startswith("Capturando"):
+                    self.ctx.notify(f"captura:{self.cfg.channel_slug}", f"No se puede abrir el directo de "
+                                    f"«{self.cfg.channel_slug}» desde hace varios intentos. Se sigue intentando.")
                 backoff = min(30 * 2 ** (self._errors - 1), MAX_BACKOFF_S)
                 self.status.last_error = f"{type(exc).__name__}: {exc}"[:300]
                 self._note("error", self.status.last_error)
@@ -223,6 +232,8 @@ class SessionRunner:
             # 403 suele ser: baneado/timeout, modo solo-seguidores/subs, o falta scope.
             self.pause()
             self.status.detail = "Pausada: Kick rechazó la petición (¿ban, timeout o modo restringido?)"
+            self.ctx.notify(f"kick:{self.account_id}", f"Kick rechazó a «{self.username}» en «{self.cfg.channel_slug}» "
+                            "(¿ban, timeout o chat restringido?). La cuenta queda en pausa.", 60)
         else:
             self._errors += 1
             await self._sleep(min(60 * self._errors, MAX_BACKOFF_S))
@@ -244,6 +255,9 @@ class SessionRunner:
         if self.cfg.require_approval and self.status.pending:
             self.status.detail = "Esperando tu aprobación"
             return
+        if not in_schedule(self.cfg):
+            self._skip(f"Fuera de horario: comenta de {self.cfg.schedule_start} a {self.cfg.schedule_end}")
+            return
         if not self.limiter.allowed():
             self._skip(f"Límite por hora alcanzado ({self.limiter.max_per_hour}/h)")
             return
@@ -251,6 +265,8 @@ class SessionRunner:
         if not ok:
             self.pause()
             self._skip(why)
+            self.ctx.notify(f"presupuesto:{self.account_id}", f"«{self.username}» queda en pausa. {why}. "
+                            "Para seguir, pulsa «Reanudar» mañana o sube el presupuesto.", 60)
             return
 
         self.status.detail = "Consultando canal"
@@ -259,6 +275,10 @@ class SessionRunner:
         if not self._channel.is_live and self.cfg.skip_if_not_live:
             self._skip("El canal no está en directo")
             return
+
+        feed = self.ctx.chat if self.cfg.read_chat else None
+        if feed:
+            await feed.ensure(self._channel.broadcaster_user_id)
 
         self.status.detail = "Capturando stream"
         cap = await self._capturer.capture(want_audio=s.transcriber != "none")
@@ -276,11 +296,13 @@ class SessionRunner:
                 self._skip("No se capturó ni imagen ni voz")
                 return
 
+            chat = feed.recent(self._channel.broadcaster_user_id,
+                               {a.kick_user_id for a in self.ctx.db.list_accounts()}) if feed else []
             self.status.detail = "Generando comentario"
             result = await self.ctx.provider.generate(
                 system_prompt(self.cfg),
                 user_text(transcript, list(dict.fromkeys(self.memory.items() + self._shared.items())), self._channel.stream_title, self._channel.category,
-                          [f"hace {int((time.time() - t) // 60)} min: {x}" for t, x in self.story]),
+                          [f"hace {int((time.time() - t) // 60)} min: {x}" for t, x in self.story], chat),
                 cap.frame_b64,
             )
             cost = result.cost if result.cost is not None else costs.cost_of(

@@ -9,6 +9,7 @@ import secrets
 import shutil
 import socket
 import sys
+import time
 import webbrowser
 from contextlib import asynccontextmanager
 from html import escape
@@ -17,7 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
@@ -33,8 +34,10 @@ from .cloud.sync import FORMAT, GoogleSync, _fresh
 from .cloud.web_sync import WebSync
 from .web import WebState, check_public_url, link_page
 from .web import page as web_page
-from . import lifecycle, user_settings
+from . import backup, lifecycle, user_settings
 from .ai.presets import PRESETS
+from .kick.chat import ChatFeed
+from .notify import Notifier, NotifyError
 from .config import RESOURCE_DIR, Settings, get_settings, load_settings
 from .crypto import TokenCipher
 from .db import Database
@@ -94,6 +97,20 @@ class VaultBody(BaseModel):
     user: str = Field(default="", max_length=200)
     secret: str | None = Field(default=None, max_length=1000, repr=False)
     note: str = Field(default="", max_length=500)
+
+
+class NotifyBody(BaseModel):
+    kind: Literal["webhook", "channel", "dm"]
+    target: str = Field(default="", max_length=40)
+    secret: str = Field(default="", max_length=300, repr=False)   # vacío = conservar el guardado
+
+
+class BackupBody(BaseModel):
+    password: str = Field(max_length=200, repr=False)
+
+
+class RestoreBody(BackupBody):
+    data: str = Field(max_length=20_000_000, repr=False)
 
 
 class ApplyBody(BaseModel):
@@ -185,6 +202,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ctx = AppContext(
             settings=s, db=db, http=http, tokens=tokens, kick=KickClient(s, http, tokens),
             transcriber=transcriber, provider=provider,
+            notifier=Notifier(s.data_dir, cipher, http, "web" if web else "PC"),
+            chat=ChatFeed(s, http) if web else None,
         )
         state["ctx"], state["mgr"], state["cipher"] = ctx, SessionManager(ctx), cipher
 
@@ -220,12 +239,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.info("Resultado de la última actualización: %s", updater.last_result)
         update_task = asyncio.create_task(updater.loop(http, busy=sessions_busy, apply_now=apply_update)) \
             if s.update_check else None
+        extra_tasks = [asyncio.create_task(web_updates()), asyncio.create_task(chat_cleanup())] if web else []
         write_health(s.data_dir)  # el ayudante de actualización espera esta señal
         log.info("Messages AI %s listo en http://localhost:%s  (IA: %s · %s, transcripción: %s)",
                  __version__, s.port, getattr(provider, "label", s.ai_provider),
                  provider.model if provider else "sin configurar", s.transcriber)
         yield
-        for t in (update_task, sync_task, web_task, fix_task, price_task):
+        for t in (update_task, sync_task, web_task, fix_task, price_task, *extra_tasks):
             if t and not t.done():
                 t.cancel()
         await state["mgr"].stop_all()
@@ -271,6 +291,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse({"ok": True, "version": __version__})
         if request.headers.get("host", "").lower() != web_host:
             return JSONResponse({"detail": "Host no permitido"}, status_code=403)
+        if path == "/kick/eventos" and request.method == "POST":  # lo protege la firma de Kick
+            return await call_next(request)
         if PC_ONLY.match(path):
             return JSONResponse({"detail": "Solo está disponible en la app del PC"}, status_code=403)
         if PUBLIC.match(path):
@@ -354,6 +376,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Al reiniciarse el servidor, las cuentas que estaban activas siguen solas."""
         if web.d["place"] == "web":
             await start_uids(web.d["running"])
+            n = len(running_uids())
+            if n:
+                ctx().notify("reinicio", f"La web se ha reiniciado (v{__version__}) y {n} "
+                             f"{'cuenta sigue activa' if n == 1 else 'cuentas siguen activas'}.", 600)
+
+    async def web_updates() -> None:
+        """La web no se actualiza sola: avisa de que hay una versión nueva que desplegar."""
+        upd = state["web_upd"] = Updater(s.update_repo, s.data_dir, BASE_DIR, kind="web", mode="ask")
+        await asyncio.sleep(60)
+        while True:
+            await upd.check(ctx().http, force=True)
+            if upd.available:
+                ctx().notifier.new_version(upd.release.tag, f"Hay una versión nueva: {upd.release.tag}. La web tiene la "
+                                           f"v{__version__}. Abre el panel para ver cómo actualizarla.")
+            await asyncio.sleep(6 * 3600)
+
+    async def chat_cleanup() -> None:
+        while True:
+            await asyncio.sleep(600)
+            await ctx().chat.release({r._channel.broadcaster_user_id for r in mgr().runners.values()
+                                      if r.running and r._channel and r.cfg.read_chat})
+
+    def web_update_public() -> dict:
+        upd: Updater | None = state.get("web_upd")
+        ids = [os.environ.get(k, "") for k in ("RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID")]
+        return {"available": bool(upd and upd.available), "latest": upd.release.tag if upd else "",
+                "notes_url": upd.release.url if upd else "",
+                "deploy_url": "https://railway.com/project/{}/service/{}".format(*ids) if all(ids) else ""}
 
     async def to_web() -> None:
         w: WebSync = state["wsync"]
@@ -537,6 +587,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async def enter_kick():
             return to_kick("owner", "user:read")
 
+        @app.post("/kick/eventos")
+        async def kick_events(request: Request):
+            """Mensajes del chat que manda Kick. Público, pero solo se acepta lo que va firmado por Kick."""
+            body = b""
+            async for part in request.stream():
+                body += part
+                if len(body) > 64_000:
+                    raise HTTPException(413, "Demasiado grande")
+            if not await ctx().chat.receive(request.headers, body):
+                raise HTTPException(403, "Firma no válida")
+            return {"ok": True}
+
         @app.post("/api/web/logout")
         async def web_logout(request: Request, everywhere: bool = False):
             web.end_all() if everywhere else web.end_session(request.cookies.get(session_cookie))
@@ -625,8 +687,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             new = body.snapshot
             try:
                 assert new["format"] == FORMAT and isinstance(new["settings"], dict)
-                accounts = {int(a["kick_user_id"]): (str(a["username"]), str(a["label"]), dict(a["token"]),
-                                                     SessionConfig.model_validate(a["config"])) for a in new["accounts"]}
+                # Un PC con una versión anterior no conoce los ajustes nuevos: se quedan como están en la web
+                have = {a["kick_user_id"]: a["config"] for a in old["accounts"]}
+                accounts = {uid: (str(a["username"]), str(a["label"]), dict(a["token"]),
+                                  SessionConfig.model_validate({**have.get(uid, {}), **a["config"]}))
+                            for a in new["accounts"] for uid in [int(a["kick_user_id"])]}
             except (AssertionError, KeyError, TypeError, ValueError):
                 raise HTTPException(422, "datos no válidos. Actualiza la app del PC")
             db, mine = ctx().db, {a.kick_user_id: a for a in ctx().db.list_accounts()}
@@ -784,6 +849,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         snap["version"] = __version__
         snap["update"] = state["updater"].public() if s.update_check else None
         snap["setup"] = setup_state()
+        snap["notify"] = ctx().notifier.public()
+        snap["chat"] = ctx().chat.public() if web else None
+        snap["web_update"] = web_update_public() if web else None
         snap["google"] = state["gsync"].public()
         snap["web"] = web.public(s.public_url) if web else state["wsync"].public()
         p = ctx().provider
@@ -1102,6 +1170,104 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         kick_sync()
         return {"ok": True}
 
+    # ---------------- Avisos por Discord ----------------
+    @app.put("/api/notify")
+    async def put_notify(body: NotifyBody):
+        """Solo se guarda si el mensaje de prueba llega. El token nunca se devuelve al panel."""
+        n: Notifier = ctx().notifier
+        secret = body.secret.strip()
+        if not secret and (n.d.get("kind") == "webhook") == (body.kind == "webhook"):
+            secret = n.d.get("secret", "")
+        try:
+            d = n.check(body.kind, body.target, secret)
+            await n.send("Avisos activados. Aquí te diré si una cuenta se desconecta, si Kick la rechaza, si se acaba "
+                         "el presupuesto o si la IA falla.", d)
+        except NotifyError as exc:
+            raise HTTPException(400, str(exc))
+        n.save(d)
+        return n.public()
+
+    @app.post("/api/notify/test")
+    async def test_notify():
+        n: Notifier = ctx().notifier
+        if not n.d.get("secret"):
+            raise HTTPException(400, "Primero configura los avisos")
+        try:
+            await n.send("Mensaje de prueba.")
+        except NotifyError as exc:
+            raise HTTPException(400, str(exc))
+        return n.public()
+
+    @app.delete("/api/notify")
+    async def delete_notify():
+        ctx().notifier.clear()
+        return ctx().notifier.public()
+
+    # ---------------- Copia de seguridad ----------------
+    @app.post("/api/backup")
+    async def make_backup(body: BackupBody):
+        data = state["gsync"].snapshot()
+        ids = {a.kick_user_id: a.id for a in ctx().db.list_accounts()}
+        for a in data["accounts"]:
+            a["vault"] = [e for e in vault_items(ids[a["kick_user_id"]]).values() if not e.get("broken")]
+        data["notify"] = ctx().notifier.d
+        try:
+            raw = await asyncio.to_thread(backup.pack, data, body.password)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        return Response(raw, media_type="application/json", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/backup/restore")
+    async def restore_backup(body: RestoreBody):
+        """Suma lo de la copia a lo que hay: no borra cuentas, y de cada permiso de Kick vale el más reciente."""
+        try:
+            data = await asyncio.to_thread(backup.unpack, body.data, body.password)
+            accounts = [(int(a["kick_user_id"]), str(a["username"]), str(a["label"]), dict(a["token"]),
+                         SessionConfig.model_validate(a["config"]), [dict(e) for e in a["vault"]])
+                        for a in data["accounts"]]
+            saved = dict(data["settings"])
+        except (KeyError, TypeError) as exc:
+            raise HTTPException(400, "Esa copia no se puede leer con esta versión") from exc
+        except ValueError as exc:
+            raise HTTPException(400, "Esa copia no se puede leer con esta versión"
+                                if isinstance(exc, ValidationError) else str(exc))
+        db, cipher = ctx().db, state["cipher"]
+        mine = {a.kick_user_id: a.id for a in db.list_accounts()}
+        for uid, name, label, tok, cfg, vault in accounts:
+            if uid in mine:
+                try:
+                    cur = ctx().tokens.stored_token(mine[uid])
+                except ValueError:
+                    cur = None
+                if cur and _fresh(cur) > _fresh(tok):
+                    tok = cur
+            acc_id = db.upsert_account(uid, name, cipher.encrypt_json(tok))
+            db.set_label(acc_id, label)
+            try:
+                await apply_config(acc_id, cfg)
+            except (KeyError, ValueError, RuntimeError) as exc:
+                log.warning("No se pudo reiniciar %s: %s", name, exc)
+            have = [{k: e.get(k, "") for k in ("title", "user", "secret", "note")} for e in vault_items(acc_id).values()]
+            for e in vault:
+                e = {k: str(e.get(k, "")) for k in ("title", "user", "secret", "note")}
+                if e not in have and len(have) < 50:
+                    db.vault_save(acc_id, cipher.encrypt_json(e))
+                    have.append(e)
+        cur_s: Settings = ctx().settings
+        key = cur_s.token_encryption_key.get_secret_value()
+        user_settings.replace(cur_s.data_dir, key, ai_pool.merge_settings(saved, user_settings.load(cur_s.data_dir, key)))
+        reload_ai()
+        n: Notifier = ctx().notifier
+        old = data.get("notify") or {}
+        if old.get("secret") and not n.d.get("secret"):
+            try:
+                n.save(n.check(old["kind"], old["target"], old["secret"]))
+            except (NotifyError, KeyError):
+                pass
+        kick_sync()
+        log.info("Copia de seguridad restaurada: %s cuentas", len(accounts))
+        return {"accounts": len(accounts)}
+
     # ---------------- Cajón de claves (cifrado en la base de datos; no se sincroniza ni se registra) ----------------
     def vault_items(account_id: int) -> dict[int, dict]:
         if not ctx().db.get_account(account_id):
@@ -1227,6 +1393,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/accounts/{account_id}/log")
     async def message_log(account_id: int):
         return ctx().db.recent_messages(account_id, 50)
+
+    @app.get("/api/accounts/{account_id}/summary")
+    async def account_summary(account_id: int, days: int = 7):
+        if not ctx().db.get_account(account_id):
+            raise HTTPException(404, "Cuenta no encontrada")
+        return ctx().db.summary(account_id, time.time() - min(max(days, 1), 7) * 86400)
 
     @app.post("/api/exit")
     async def exit_app():

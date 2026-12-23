@@ -1,6 +1,7 @@
 """Persistencia en SQLite (stdlib). Tokens se guardan cifrados."""
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 import time
@@ -198,6 +199,22 @@ class Database:
         with self._tx() as c:
             r = c.execute(q, args).fetchone()
         return float(r["s"])
+
+    def summary(self, account_id: int, since: float) -> dict[str, Any]:
+        """Qué hizo la cuenta desde `since`: mensajes por estado, motivos más frecuentes y gasto."""
+        with self._tx() as c:
+            rows = c.execute("SELECT status, detail, COUNT(*) n FROM message_log WHERE account_id=? AND created_at>=? "
+                             "GROUP BY status, detail", (account_id, since)).fetchall()
+        counts: dict[str, int] = {}
+        reasons: dict[str, int] = {}
+        for r in rows:
+            counts[r["status"]] = counts.get(r["status"], 0) + r["n"]
+            if r["status"] not in ("sent", "pending") and r["detail"]:
+                why = re.split(r"[;(]|: comenta", re.sub(r"^\w+Error: ", "", r["detail"]))[0].strip()[:90]  # sin horas ni cifras que cambian
+                reasons[why] = reasons.get(why, 0) + r["n"]
+        top = sorted(reasons.items(), key=lambda x: -x[1])[:6]
+        return {"counts": counts, "reasons": [{"text": t, "n": n} for t, n in top],
+                "cost": round(self.cost_since(since, account_id), 4)}
 
     def close(self) -> None:
         with self._lock:

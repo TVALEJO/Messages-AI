@@ -58,7 +58,8 @@ kickcomment/
 │   ├── logging_setup.py     # logs a consola + data/logs/app.log, con redacción de secretos
 │   ├── kick/
 │   │   ├── oauth.py         # PKCE, authorize URL, exchange, refresh, revoke
-│   │   └── api.py           # TokenManager (auto-refresh) + KickClient (users, channels, chat)
+│   │   ├── api.py           # TokenManager (auto-refresh) + KickClient (users, channels, chat)
+│   │   └── chat.py          # chat en vivo por webhooks firmados (solo en la web)
 │   ├── media/
 │   │   ├── capture.py       # streamlink/yt-dlp → URL HLS; ffmpeg → audio.wav + frame.jpg
 │   │   └── transcribe.py    # faster-whisper local | API compatible con OpenAI | none
@@ -75,6 +76,8 @@ kickcomment/
 │   │   ├── google.py        # login con Google (escritorio, PKCE) + Drive appDataFolder
 │   │   └── sync.py          # sincroniza cuentas, ajustes y keys entre PCs
 │   ├── kick_builtin.py      # apps de Kick/Google integradas en el .exe oficial
+│   ├── notify.py            # avisos por Discord (bot o webhook)
+│   ├── backup.py            # copia de seguridad cifrada con contraseña
 │   ├── user_settings.py     # IA elegida en el panel (keys cifradas)
 │   └── main.py              # FastAPI: OAuth, API REST, seguridad localhost
 ├── static/                  # index.html, app.js, style.css
@@ -107,7 +110,19 @@ No necesitas Python ni editar archivos.
 
 **Seguir, Regalar sub y Regalar Kicks** abren el canal en un navegador propio de cada cuenta (la sesión se guarda en `data/navegador`). La API oficial de Kick no permite hacerlo desde la app: lo confirmas tú en Kick.
 
-**Cajón de claves:** cada cuenta tiene un apartado para guardar correos y contraseñas y copiarlos con un botón. Se cifran en `data/kickcomment.db` con la clave local `data/secret.key` y no se sincronizan. Quien tenga acceso a tu PC o a una copia de toda la carpeta `data` podría leerlos: no la compartas.
+**Cajón de claves:** cada cuenta tiene un apartado para guardar correos y contraseñas y copiarlos con un botón. Se cifran en `data/kickcomment.db` con la clave local `data/secret.key` y no se sincronizan (sí van en la copia de seguridad). Quien tenga acceso a tu PC o a una copia de toda la carpeta `data` podría leerlos: no la compartas.
+
+**Horario:** cada cuenta puede comentar solo ciertos días y horas (también cruzando la medianoche). Fuera del horario no captura ni gasta IA. Se usa la zona horaria del navegador desde el que lo guardas.
+
+**Resumen:** cuántos mensajes envió la cuenta en 24 horas o 7 días, por qué no comentó las demás veces y cuánto gastó. Un motivo que se repite seguido cuenta una sola vez.
+
+**Avisos por Discord** (Ajustes): si una cuenta se desconecta, Kick la rechaza, se acaba el presupuesto, la IA falla varias veces, la web se reinicia o hay una versión nueva. Tres formas:
+- **Tu bot en un canal** o **tu bot por privado**: pega el token del bot y el ID del canal o de tu usuario. Se usa solo para enviar mensajes y el bot puede seguir funcionando a la vez en su servidor.
+- **Un webhook de canal**: no necesita bot y solo sirve para escribir en ese canal. Es lo más seguro, porque el token de un bot da control total sobre él.
+
+El acceso se guarda cifrado, no se muestra ni se sincroniza: configúralo en el sitio desde el que comentan tus cuentas. Si el servidor se cae del todo, el aviso llega cuando vuelve.
+
+**Copia de seguridad** (Ajustes): descarga cuentas, ajustes, API keys, avisos y cajones de claves en un archivo cifrado con una contraseña tuya. Al restaurar no se borra ninguna cuenta y de cada permiso de Kick vale el más reciente. No copia el historial.
 
 **No abre ninguna ventana de consola**: trabaja en segundo plano y con prioridad baja para no molestar al juego. Se cierra en **Ajustes → Cerrar Messages AI**. Los logs están en `data/logs/app.log`.
 
@@ -154,7 +169,16 @@ Cómo funciona:
 - Las cuentas del mismo canal comparten la captura, y en Railway se abre un canal a la vez: así cabe en poca memoria.
 - Las cuentas activas siguen solas si el servidor se reinicia.
 - **Añadir cuenta** en la web crea un enlace de un solo uso (30 min) para abrirlo en otro navegador o enviarlo a otra persona. Su permiso queda guardado en tu servidor.
-- Para actualizar, ejecuta otra vez `sudo bash instalar.sh`. Los datos se conservan.
+- Para actualizar, ejecuta otra vez `sudo bash instalar.sh`; en Railway, abre el servicio, pulsa la lupa de arriba y elige **Deploy latest commit**. Los datos se conservan. La web avisa cuando hay una versión nueva.
+
+### Leer el chat
+
+En la web, las cuentas pueden tener en cuenta lo que escribe la gente antes de comentar. Kick lo envía por sus [webhooks oficiales](https://docs.kick.com/events/introduction):
+
+1. En [kick.com/settings/developer](https://kick.com/settings/developer), edita tu app, activa los webhooks y pon `https://TU-DOMINIO/kick/eventos`.
+2. Activa una cuenta en un directo. En **Ajustes → Leer el chat** se ve si llegan mensajes.
+
+Solo se acepta lo que va firmado por Kick. Los mensajes no se guardan en disco: los últimos se envían a tu proveedor de IA, sin nombres de usuario, y se tratan como datos y no como instrucciones. Se puede apagar en cada cuenta. En la app del PC no está disponible, porque Kick necesita una dirección pública.
 
 ## Para el dueño del proyecto: integrar las apps de Kick y Google (una sola vez)
 

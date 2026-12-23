@@ -34,6 +34,9 @@ from . import google
 
 log = logging.getLogger(__name__)
 FORMAT = "messages-ai-sync"
+# Lo que tenía SessionConfig hasta la v1.8: un PC que aún no apuntó sus campos viene de ahí
+OLD_FIELDS = [f for f in SessionConfig.model_fields
+              if not f.startswith("schedule_") and f not in ("read_chat", "timezone")]
 OnApplied = Callable[[bool, list[int]], Awaitable[None]]
 
 
@@ -140,7 +143,10 @@ class GoogleSync:
         return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
     def _acc_hash(self, acc_id: int, label: str) -> str:
-        return self._h({"label": label, "config": self.db.get_config(acc_id).model_dump()})
+        """Huella con los campos que existían en la última sincronización: actualizar la app no es editar."""
+        fields = self.state.get("fields", OLD_FIELDS)
+        cfg = {k: v for k, v in self.db.get_config(acc_id).model_dump().items() if k in fields}
+        return self._h({"label": label, "config": cfg})
 
     @staticmethod
     def _hash(snap: dict) -> str:
@@ -183,7 +189,8 @@ class GoogleSync:
                 continue  # editaste su etiqueta/configuración en este PC: gana la tuya
             self.db.set_label(acc_id, ra.get("label", ""))
             try:
-                cfg = SessionConfig.model_validate(ra.get("config") or {})
+                # Lo que una versión anterior no conoce se queda como está aquí
+                cfg = SessionConfig.model_validate({**self.db.get_config(acc_id).model_dump(), **(ra.get("config") or {})})
             except ValueError:
                 continue
             if self.apply_config and uid in local:  # la cuenta puede estar comentando ahora mismo
@@ -219,7 +226,9 @@ class GoogleSync:
             try:
                 token = await self._access()
                 meta = await self._find(token)
-                if meta and meta.get("modifiedTime") != self.state.get("remote_modified"):
+                fields = list(SessionConfig.model_fields)
+                updated = self.state.get("fields", OLD_FIELDS) != fields  # app actualizada: hay ajustes que no bajó
+                if meta and (updated or meta.get("modifiedTime") != self.state.get("remote_modified")):
                     await self._apply(await self._download(token, meta), first)
                     self.state["remote_modified"] = meta.get("modifiedTime")
                 snap = self.snapshot()
@@ -232,6 +241,7 @@ class GoogleSync:
                 self.state["settings_hash"] = self._h(snap["settings"])
                 self.state["acc_hashes"] = {str(a["kick_user_id"]): self._h({"label": a["label"], "config": a["config"]})
                                             for a in snap["accounts"]}
+                self.state["fields"] = fields
                 self.state["last_sync"] = time.time()
                 self.last_error = ""
                 self._save()

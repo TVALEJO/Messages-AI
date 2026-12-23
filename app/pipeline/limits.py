@@ -5,7 +5,11 @@ import random
 import re
 import time
 from collections import deque
+from datetime import datetime
 from difflib import SequenceMatcher
+from zoneinfo import ZoneInfo
+
+from ..models import SessionConfig
 
 _WORD = re.compile(r"\w+", re.UNICODE)
 
@@ -17,6 +21,21 @@ def next_delay(min_s: int, max_s: int, floor_s: int, rng: random.Random | None =
     hi = max(max_s, lo)
     mode = lo + (hi - lo) * 0.4
     return rng.triangular(lo, hi, mode)
+
+
+def in_schedule(cfg: SessionConfig, now: float | None = None) -> bool:
+    if not cfg.schedule_on:
+        return True
+    try:
+        tz = ZoneInfo(cfg.timezone) if cfg.timezone else None
+    except (KeyError, ValueError, OSError):
+        tz = None  # zona desconocida: la hora del equipo
+    t = datetime.fromtimestamp(now or time.time(), tz)
+    hhmm, today, yesterday = t.strftime("%H:%M"), str(t.weekday()), str((t.weekday() - 1) % 7)
+    start, end, days = cfg.schedule_start, cfg.schedule_end, cfg.schedule_days
+    if start < end:
+        return today in days and start <= hhmm < end
+    return (today in days and hhmm >= start) or (yesterday in days and hhmm < end)
 
 
 class HourlyLimiter:

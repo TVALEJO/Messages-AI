@@ -65,6 +65,7 @@ def _pyinstaller() -> None:
         "--collect-all", "curl_cffi",
         "--collect-all", "ctranslate2",
         "--collect-data", "faster_whisper",
+        "--collect-data", "tzdata",
         "--collect-submodules", "uvicorn",
         "--collect-submodules", "app",
         "--hidden-import", "app._kick_builtin",

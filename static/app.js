@@ -55,6 +55,18 @@ function fillForm(form, cfg) {
     if (!input) continue;
     if (input.type === "checkbox") input.checked = !!v; else input.value = v;
   }
+  syncSchedule(form);
+}
+
+function syncSchedule(form) {
+  const box = $(".schedule", form); if (!box) return;
+  box.classList.toggle("hidden", !form.schedule_on.checked);
+  for (const b of $$(".days button", box)) {
+    const on = form.schedule_days.value.includes(b.dataset.day);
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+  }
+  const a = form.schedule_start.value, z = form.schedule_end.value;
+  $(".sched-help", box).textContent = (a === z ? "Todo el día. " : a > z ? "Termina al día siguiente. " : "") + "Fuera del horario no comenta ni gasta IA.";
 }
 
 function readForm(form) {
@@ -151,8 +163,18 @@ function makeAccount(a) {
   };
   $(".label-input", v).onchange = (ev) =>
     api("PUT", `/api/accounts/${id}/label`, { label: ev.target.value }).then(refresh).catch(fail);
-  $("form.cfg", v).onsubmit = async (ev) => {
+  const cfgForm = $("form.cfg", v);
+  for (const b of $$(".days button", cfgForm)) b.onclick = () => {
+    const d = new Set(cfgForm.schedule_days.value); d.has(b.dataset.day) ? d.delete(b.dataset.day) : d.add(b.dataset.day);
+    cfgForm.schedule_days.value = [...d].sort().join(""); rec.dirty = true; syncSchedule(cfgForm);
+  };
+  for (const b of $$(".sum-days button", v)) b.onclick = () => {
+    for (const x of $$(".sum-days button", v)) x.classList.toggle("on", x === b);
+    loadSummary(id, v);
+  };
+  cfgForm.onsubmit = async (ev) => {
     ev.preventDefault();
+    if (cfgForm.schedule_on.checked) cfgForm.timezone.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
     try {
       const r = await api("PUT", `/api/accounts/${id}/config`, readForm(ev.target));
       ev.target.channel_slug.value = r.channel_slug; rec.dirty = false;
@@ -173,11 +195,11 @@ function makeAccount(a) {
         : `Canal abierto: allí puedes ${b.dataset.what}.`, "ok");
     } catch (e) { fail(e); }
   };
-  $("form.cfg", v).addEventListener("input", () => { rec.dirty = true; });
+  $("form.cfg", v).addEventListener("input", () => { rec.dirty = true; syncSchedule(cfgForm); });
   $(".load-hist", v).onclick = () => loadHistory(id, v);
   $("#accList").append(nav); $("#accountViews").append(v);
   const rec = { nav, view: v, filled: false, pendKey: null };
-  accounts.set(id, rec); loadHistory(id, v); setupVault(id, v);
+  accounts.set(id, rec); loadHistory(id, v); loadSummary(id, v); setupVault(id, v);
   return rec;
 }
 
@@ -263,6 +285,19 @@ async function loadHistory(id, v) {
   } catch (e) { fail(e); }
 }
 
+async function loadSummary(id, v) {
+  try {
+    const s = await api("GET", `/api/accounts/${id}/summary?days=${$(".sum-days .on", v).dataset.days}`);
+    const n = (k) => s.counts[k] || 0;
+    $(".sum-stats", v).replaceChildren(
+      stat("enviados", String(n("sent"))), stat("sin comentar", String(n("skipped") + n("rejected"))),
+      stat("fallos", String(n("error") + n("failed"))), stat("gasto de IA", `$${s.cost.toFixed(3)}`));
+    $(".reasons", v).replaceChildren(...s.reasons.map(r => {
+      const li = el("li"); li.append(el("span", "", r.text), el("b", "mono", String(r.n))); return li;
+    }));
+  } catch (e) { fail(e); }
+}
+
 function stat(label, value) {
   const d = el("div", "stat"); d.append(el("b", "", value), document.createTextNode(label)); return d;
 }
@@ -318,7 +353,7 @@ function renderAccount(a, rec, data) {
     stat(a.estimate.price_known ? "estimado por hora" : "estimado por hora (aprox.)", `$${a.estimate.usd_per_hour}`),
     stat("coste por comentario", `$${a.estimate.usd_per_call}`),
   );
-  if (rec.logId !== undefined && rec.logId !== a.log_id) loadHistory(acc.id, v);
+  if (rec.logId !== undefined && rec.logId !== a.log_id) { loadHistory(acc.id, v); loadSummary(acc.id, v); }
   rec.logId = a.log_id;
   $(".transcript", v).textContent = a.last_transcript || "Todavía nada.";
   $(".pending-card", v).classList.toggle("hidden", !a.pending.length);
@@ -722,6 +757,96 @@ function renderResult(r) {
     button("Cerrar", "ghost small", () => { localStorage.setItem("dismissedResult", String(r.at)); box.classList.add("hidden"); }, "x"));
 }
 
+// La web no se actualiza sola: se avisa y se dice cómo hacerlo en Railway
+function renderWebUpdate(w) {
+  const box = $("#updateBanner"), show = !!w?.available && localStorage.getItem("dismissedUpdate") !== w.latest;
+  box.classList.toggle("hidden", !show);
+  if (!show || box.dataset.latest === w.latest) return;
+  box.dataset.latest = w.latest; box.replaceChildren();
+  const actions = el("div", "actions");
+  const link = (text, href, cls) => { const a = el("a", "btn small " + cls, text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
+  if (w.deploy_url) actions.append(link("Abrir Railway", w.deploy_url, "primary"));
+  if (/^https:\/\/github\.com\//.test(w.notes_url)) actions.append(link("Ver cambios", w.notes_url, ""));
+  actions.append(button("Más tarde", "ghost small", () => { localStorage.setItem("dismissedUpdate", w.latest); box.classList.add("hidden"); }));
+  const how = w.deploy_url ? " En Railway pulsa la lupa de arriba, escribe «Deploy latest commit» y pulsa Intro." : " Vuelve a desplegarla en tu servidor.";
+  box.append(icon("download"), el("span", "", `Hay una versión nueva: ${w.latest}.${how}`), actions);
+}
+
+// ---------------- avisos por Discord ----------------
+const NOTIFY_HELP = {
+  channel: "El bot debe estar en ese servidor y poder escribir en el canal. Para el ID: en Discord, Ajustes, Avanzado, activa el modo desarrollador; luego clic derecho en el canal y «Copiar ID».",
+  dm: "Comparte un servidor con el bot y permite sus mensajes privados. Tu ID: con el modo desarrollador activado, clic derecho en tu nombre y «Copiar ID de usuario».",
+  webhook: "En Discord: editar canal, Integraciones, Webhooks, copiar URL. Solo sirve para escribir en ese canal, así que es más seguro que el token del bot.",
+};
+const nForm = $("#notifyForm");
+function syncNotify() {
+  const hook = nForm.kind.value === "webhook", saved = last?.notify;
+  const keep = saved?.enabled && (saved.kind === "webhook") === hook;
+  $(".n-secret", nForm).textContent = hook ? "URL del webhook" : "Token del bot";
+  $(".n-target", nForm).classList.toggle("hidden", hook);
+  $(".n-target span", nForm).textContent = nForm.kind.value === "dm" ? "Tu ID de usuario" : "ID del canal";
+  $(".n-help", nForm).textContent = NOTIFY_HELP[nForm.kind.value];
+  nForm.secret.placeholder = keep ? "Vacío: conservar el actual" : "";
+}
+nForm.kind.onchange = syncNotify;
+nForm.addEventListener("input", () => { nForm.dataset.dirty = "1"; });
+nForm.onsubmit = async (ev) => {
+  ev.preventDefault();
+  const b = $("[type=submit]", nForm); b.disabled = true;
+  try {
+    await api("PUT", "/api/notify", readForm(nForm));
+    nForm.secret.value = ""; nForm.dataset.dirty = "";
+    toast("Avisos activados. Mira Discord: te llegó un mensaje.", "ok"); refresh();
+  } catch (e) { fail(e); } finally { b.disabled = false; }
+};
+busyBtn($(".n-test", nForm), async () => { await api("POST", "/api/notify/test"); toast("Mensaje enviado.", "ok"); });
+busyBtn($(".n-off", nForm), async () => {
+  if (!confirm("¿Quitar los avisos? Se borra el acceso a Discord guardado aquí.")) return;
+  await api("DELETE", "/api/notify"); nForm.dataset.dirty = ""; toast("Avisos quitados.", "ok");
+});
+
+function renderExtras(data) {
+  const n = data.notify, c = data.chat;
+  if (!nForm.dataset.dirty) { nForm.kind.value = n.kind; nForm.target.value = n.target; }
+  syncNotify();
+  for (const q of [".n-test", ".n-off"]) $(q, nForm).classList.toggle("hidden", !n.enabled);
+  const st = $(".n-status", nForm);
+  st.className = "wide small n-status " + (n.error ? "err-text" : "ok-text");
+  st.textContent = !n.enabled ? "" : n.error ? `Último aviso sin enviar: ${n.error}` : "Activados.";
+  if (c) {
+    $("#chatUrl").textContent = c.url;
+    const cs = $("#chatStatus");
+    cs.className = "small " + (c.error ? "err-text" : c.last ? "ok-text" : "muted");
+    cs.textContent = c.error || (c.last ? `Funciona. Último mensaje a las ${timeStr(c.last)}.`
+      : c.channels ? "Pedido a Kick. Todavía no ha llegado ningún mensaje." : "Se conecta cuando una cuenta comenta en un directo.");
+  }
+}
+$("#chatCopy").onclick = () => copyText($("#chatUrl").textContent, "Dirección copiada");
+
+// ---------------- copia de seguridad ----------------
+const bForm = $("#backupForm");
+bForm.onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    const d = await api("POST", "/api/backup", { password: bForm.password.value });
+    const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: "application/json" }));
+    a.download = `messages-ai-copia-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    bForm.reset(); toast("Copia descargada. Guárdala junto con su contraseña en un sitio seguro.", "ok");
+  } catch (e) { fail(e); }
+};
+$("#restoreBtn").onclick = () => { if (bForm.reportValidity()) $("#restoreFile").click(); };
+$("#restoreFile").onchange = async (ev) => {
+  const file = ev.target.files[0]; if (!file) return;
+  const text = await file.text(); ev.target.value = "";
+  if (!confirm("¿Restaurar esta copia? Las cuentas que estén en ella recuperan su configuración de entonces. No se borra ninguna cuenta.")) return;
+  try {
+    const r = await api("POST", "/api/backup/restore", { password: bForm.password.value, data: text });
+    bForm.reset(); toast(`Copia restaurada: ${r.accounts} ${r.accounts === 1 ? "cuenta" : "cuentas"}.`, "ok");
+    setTimeout(() => location.reload(), 1500);
+  } catch (e) { fail(e); }
+};
+
 // ---------------- render general ----------------
 function render(data) {
   last = data;
@@ -743,6 +868,8 @@ function render(data) {
   renderSync(data.google);
   renderWeb(data.web);
   renderUpdates(data.update);
+  if (isWeb()) renderWebUpdate(data.web_update);
+  renderExtras(data);
 
   const seen = new Set();
   for (const a of data.accounts) {
