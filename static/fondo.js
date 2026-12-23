@@ -170,33 +170,47 @@ function startWall(canvas, frag, { fps = 30, scale = 0.6, colors = {}, time = nu
   };
 }
 
-// Fondo «Damasco»: dos voces que se entrelazan sin mezclarse. Corre cuando alguna cuenta está activa.
-const DAMASCO = `float fold(vec2 q,float T){
-  vec2 a=vec2(noise(q*1.3+vec2(0.,T*.05)),noise(q*1.3+vec2(5.2,1.3)-T*.04));
-  vec2 b=vec2(noise(q*2.1+a*1.9+vec2(T*.03,7.)),noise(q*2.1+a*1.9+vec2(2.8,-T*.035)));
-  return noise(q*1.1+b*1.5+3.)+.38*noise(q*2.6+b*1.2+9.)+.045*noise(q*14.+b*3.);
-}
+// Fondo «Damasco»: dos voces que se entrelazan sin mezclarse. Cada pocos segundos una voz recorre
+// el metal y lo enciende; más a menudo cuando alguna cuenta está activa.
+const DAMASCO = `float fold(vec2 q,vec2 b){return noise(q*1.1+b*1.5+3.)+.40*noise(q*2.4+b*1.3+9.);}
 vec3 wall(vec2 uv,vec2 m,float s,float t){
-  float T=t*(.35+.9*uMood);
-  vec2 p=rot(-.42)*(uv-m*.4-vec2(0.,s*.14)),q=p*vec2(1.1,2.2)+vec2(T*.02,0.);
-  float e=.006,h=fold(q,T);
-  vec2 g=vec2(fold(q+vec2(e,0.),T)-h,fold(q+vec2(0.,e),T)-h)/e;     // pendiente: da grosor parejo y relieve
-  float k=h*11.+T*.06,n=floor(k),f=fract(k),aw=11.*length(g*vec2(1.1,2.2))*2.4/uRes.y;
-  float id=hash(vec2(n,2.)),wide=.30+.45*id;                        // cada veta, su ancho
-  float band=smoothstep(0.,aw+.02,f)*smoothstep(wide+aw+.02,wide,f);
-  float edge=exp(-f*f/(aw*aw*2.+.0012));                            // canto pulido
-  float voice=mod(n,2.);                                            // las dos voces se turnan
-  vec3 c=mix(mix(uAcc,vec3(.42,.20,.95),id*.8),mix(uTint,uAcc,id*.45),voice);
-  float lit=dot(normalize(g+1e-4),normalize(vec2(.6,.8)));          // reflejo rasante, como metal
-  float sweep=.35+.65*smoothstep(.25,.8,noise(p*1.5+vec2(-T*.06,T*.02)));
-  float side=.30+.70*smoothstep(-.8,.5,uv.x+uv.y*.5);
-  vec3 col=uBase*.8+c*band*(.16+.62*(.5+.5*lit)*sweep)*(1.-.55*f/wide)*side;
-  col+=mix(c,uLit,.28)*edge*(.16+.95*max(lit,0.))*sweep*side*.75;
-  return col/(1.+.7*dot(col,vec3(.3,.5,.2)));
+  float T=t*(.4+.8*uMood);
+  vec2 o=uv-m*.5-vec2(0.,s*.14),p=rot(-.42)*o,q=p*vec2(1.,1.75)+vec2(T*.022,0.);
+  // La voz: una onda que nace arriba a la derecha y cruza todo.
+  float c=t/mix(13.,7.5,uMood),n=floor(c),a=fract(c)*2.6;
+  vec2 S=vec2(fx(.62+.25*(hash(vec2(n,1.))-.5)),.30-.5*hash(vec2(n,4.)));
+  float D=length(o-S)+.10*(noise(o*3.+n)-.5),x=D-a;
+  float wave=exp(-x*x*(x>0.?260.:9.))*exp(-a*.75)*smoothstep(0.,.12,a);
+  vec2 f1=vec2(noise(q*1.2+vec2(0.,T*.05)),noise(q*1.2+vec2(5.2,1.3)-T*.04));
+  vec2 b=vec2(noise(q*1.9+f1*1.9+vec2(T*.03,7.)),noise(q*1.9+f1*1.9+vec2(2.8,-T*.035)));
+  float e=.012,h=fold(q,b);
+  vec2 g=vec2(fold(q+vec2(e,0.),b)-h,fold(q+vec2(0.,e),b)-h)/e;
+  g+=(b-.5)*.9;                                               // los nudos también inclinan el metal
+  float k=h*10.5+b.x*2.2+T*.07,id=floor(k),f=fract(k),r=hash(vec2(id,2.)),voice=mod(id,2.);
+  float w=.52+.30*r,y=f/w,aw=.035;
+  float band=smoothstep(0.,aw,f)*smoothstep(w+aw,w-.02,f);
+  // Cada veta es un cordón redondo: canto claro, lomo y sombra.
+  float dome=sqrt(max(1.-(2.*y-1.)*(2.*y-1.),0.));
+  vec3 N=normalize(vec3(normalize(g+1e-4)*(2.*y-1.)*.95,.35+dome));
+  vec3 L=normalize(vec3(.55+.25*sin(t*.11),.75,.62));
+  float dif=max(dot(N,L),0.),sp=pow(max(dot(N,normalize(L+vec3(0.,0.,1.))),0.),26.);
+  // Tornasol: el color gira con la inclinación, del azul al turquesa y al violeta.
+  float hue=voice*.42+.55*b.y+.35*N.x+.10*sin(T*.1);
+  vec3 vio=vec3(.50,.16,.95),mag=vec3(.92,.20,.62);
+  vec3 col=mix(uAcc,uTint,smoothstep(.25,.62,hue));col=mix(col,vio,smoothstep(.62,.86,hue));col=mix(col,mag,smoothstep(.90,1.15,hue)*.8);
+  float side=.34+.66*smoothstep(-.85,.45,uv.x+uv.y*.5);
+  float sweep=.45+.55*smoothstep(.3,.75,noise(p*1.4+vec2(-T*.07,T*.03)));
+  vec3 out_=uBase+col*band*(.05+.55*dif*dif)*sweep*side;
+  out_+=mix(col,vec3(1.),.45)*sp*band*.55*sweep*side;
+  // Al pasar la voz se enciende el surco entre vetas y el metal devuelve la luz.
+  float groove=(1.-band)*smoothstep(.0,.35,1.-abs((f-w)/(1.-w)*2.-1.));
+  vec3 hot=mix(uTint,mag,smoothstep(.35,.75,b.x));
+  out_+=hot*groove*(.05*sweep+1.25*wave)+col*band*wave*(.30+.9*dif);
+  return out_/(1.+.85*dot(out_,vec3(.3,.5,.2)));
 }`;
 
 const wall = startWall(document.getElementById("fondo"), DAMASCO, {
-  fps: 24, scale: 0.75, colors: { base: "#05070d", acc: "#3a5cff", tint: "#17b8c9" },
+  fps: 24, scale: 0.75, colors: { base: "#04050c", acc: "#3a5cff", tint: "#14c4d6" },
   mood: () => (document.documentElement.dataset.activa === "1" ? 1 : 0),
 });
 // En el tema claro el fondo es liso: no gasta nada.
