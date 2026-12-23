@@ -262,6 +262,22 @@ label.switch { flex-direction: row; align-items: center; gap: 10px; cursor: poin
 .vault-line b { flex: 1; min-width: 0; font-size: 13.5px; overflow-wrap: anywhere; }
 .vault-line .val { flex: 1; min-width: 0; font: 13px var(--mono); overflow-wrap: anywhere; }
 
+/* horario y resumen */
+.schedule { display: flex; flex-direction: column; gap: 10px; }
+.schedule.hidden { display: none; }
+.days { display: flex; flex-wrap: wrap; gap: 6px; }
+.days button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--input); color: var(--text-2); font: 600 13px var(--mono); cursor: pointer; }
+.days button.on { background: #6236ff; border-color: #6236ff; color: #fff; }
+.sec-title .sum-days { flex: none; flex-direction: row; margin-left: auto; display: inline-flex; }
+.sum-days button { white-space: nowrap; }
+.hours { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.reasons { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.reasons:empty { display: none; }
+.reasons li { display: flex; gap: 10px; justify-content: space-between; font-size: 13px; color: var(--text-2); }
+.reasons li span { min-width: 0; overflow-wrap: anywhere; }
+.howto { margin: 0 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.howto a { color: var(--accent-text); }
+
 /* historial */
 .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
 .history:empty::before { content: "Sin mensajes todavía."; color: var(--text-2); font-size: 13px; }
@@ -354,6 +370,7 @@ label.switch { flex-direction: row; align-items: center; gap: 10px; cursor: poin
 /* PC o web */
 [data-mode="server"] .pc-only, .web-only { display: none !important; }
 [data-mode="server"] .web-only { display: block !important; }
+[data-mode="server"] label.web-only { display: flex !important; }
 #webBody { display: flex; flex-direction: column; gap: 14px; }
 .dev-list { display: flex; flex-direction: column; gap: 8px; }
 .invite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }

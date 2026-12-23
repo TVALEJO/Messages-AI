@@ -221,6 +221,34 @@
           <button type="button" data-theme="system">Sistema</button>
         </div>
       </div>
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-alert"/></svg></span><div><h2>Avisos por Discord</h2><p class="muted">Te escribe si una cuenta se desconecta, si Kick la rechaza, si se acaba el presupuesto o si la IA falla.</p></div></div>
+        <form id="notifyForm" class="form" autocomplete="off">
+          <label class="wide">Cómo te aviso<select name="kind"><option value="channel">Tu bot, en un canal</option><option value="dm">Tu bot, por mensaje privado</option><option value="webhook">Un webhook de canal, sin bot</option></select></label>
+          <label class="wide"><span class="n-secret">Token del bot</span><input name="secret" type="password" maxlength="300" autocomplete="new-password" spellcheck="false"></label>
+          <label class="wide n-target"><span>ID del canal</span><input name="target" maxlength="40" inputmode="numeric" autocomplete="off"></label>
+          <p class="wide muted small n-help"></p>
+          <p class="wide small n-status" aria-live="polite"></p>
+          <div class="wide row wrap"><button class="btn primary" type="submit"><svg class="ic"><use href="#i-check"/></svg>Guardar y probar</button><button class="btn n-test hidden" type="button">Enviar prueba</button><button class="btn ghost danger-text n-off hidden" type="button"><svg class="ic"><use href="#i-trash"/></svg>Quitar</button></div>
+        </form>
+      </div>
+      <div class="card web-only">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-wave"/></svg></span><div><h2>Leer el chat</h2><p class="muted">Las cuentas ven lo que escribe la gente antes de comentar. Se activa una sola vez en Kick.</p></div></div>
+        <ol class="howto">
+          <li>Abre <a href="https://kick.com/settings/developer" target="_blank" rel="noopener">tu app en Kick</a> y edítala.</li>
+          <li>Activa los webhooks y pega esta dirección:</li>
+        </ol>
+        <div class="invite"><span class="val mono" id="chatUrl"></span><button class="btn small" id="chatCopy" type="button"><svg class="ic"><use href="#i-copy"/></svg>Copiar</button></div>
+        <p class="small" id="chatStatus"></p>
+      </div>
+      <div class="card">
+        <div class="sec-title"><span class="tile t40"><svg><use href="#i-download"/></svg></span><div><h2>Copia de seguridad</h2><p class="muted">Cuentas, ajustes, API keys y cajones de claves en un archivo cifrado con tu contraseña.</p></div></div>
+        <form id="backupForm" class="form" autocomplete="off">
+          <label class="wide">Contraseña de la copia<input name="password" type="password" minlength="8" maxlength="200" required autocomplete="new-password"></label>
+          <p class="wide muted small">Mínimo 8 caracteres. Si la olvidas, la copia no se puede abrir.</p>
+          <div class="wide row wrap"><button class="btn primary" type="submit"><svg class="ic"><use href="#i-download"/></svg>Descargar copia</button><button class="btn" type="button" id="restoreBtn"><svg class="ic"><use href="#i-refresh"/></svg>Restaurar una copia</button><input type="file" id="restoreFile" accept=".json,application/json" hidden></div>
+        </form>
+      </div>
       <div class="card pc-only">
         <div class="sec-title"><span class="tile t40"><svg><use href="#i-stop"/></svg></span><div><h2>Cerrar la app</h2><p class="muted">Messages AI trabaja en segundo plano, sin ventana. Cerrar esta pestaña no la detiene.</p></div></div>
         <button class="btn" id="exitApp"><svg class="ic"><use href="#i-stop"/></svg>Cerrar Messages AI</button>
@@ -287,6 +315,17 @@
           <label>Presupuesto diario (USD)<input name="daily_budget_usd" type="number" step="0.1" min="0"></label>
           <label class="switch"><input name="require_approval" type="checkbox"><span class="track"></span>Aprobar a mano cada mensaje</label>
           <label class="switch"><input name="skip_if_not_live" type="checkbox"><span class="track"></span>Solo si está en directo</label>
+          <label class="switch web-only"><input name="read_chat" type="checkbox"><span class="track"></span>Tener en cuenta el chat</label>
+          <label class="switch"><input name="schedule_on" type="checkbox"><span class="track"></span>Comentar solo en un horario</label>
+          <div class="wide schedule hidden">
+            <input type="hidden" name="schedule_days"><input type="hidden" name="timezone">
+            <span class="field-label">Días</span>
+            <div class="days">
+              <button type="button" data-day="0" aria-label="Lunes">L</button><button type="button" data-day="1" aria-label="Martes">M</button><button type="button" data-day="2" aria-label="Miércoles">X</button><button type="button" data-day="3" aria-label="Jueves">J</button><button type="button" data-day="4" aria-label="Viernes">V</button><button type="button" data-day="5" aria-label="Sábado">S</button><button type="button" data-day="6" aria-label="Domingo">D</button>
+            </div>
+            <div class="hours"><label>Desde<input name="schedule_start" type="time" required></label><label>Hasta<input name="schedule_end" type="time" required></label></div>
+            <p class="muted small sched-help"></p>
+          </div>
           <div class="wide row"><button class="btn primary" type="submit"><svg class="ic"><use href="#i-check"/></svg>Guardar</button><span class="saved muted"></span></div>
         </form>
       </div>
@@ -294,6 +333,12 @@
         <div class="card">
           <div class="sec-title"><span class="tile t40"><svg><use href="#i-chart"/></svg></span><div><h2>Actividad</h2><p class="muted next"></p></div></div>
           <div class="stats"></div>
+        </div>
+        <div class="card">
+          <div class="sec-title"><span class="tile t40"><svg><use href="#i-inbox"/></svg></span><div><h2>Resumen</h2><p class="muted">Qué hizo esta cuenta y por qué no comentó.</p></div>
+            <div class="segmented sum-days"><button type="button" data-days="1">24 h</button><button type="button" data-days="7" class="on">7 días</button></div></div>
+          <div class="stats sum-stats"></div>
+          <ul class="reasons"></ul>
         </div>
         <div class="card">
           <div class="sec-title"><span class="tile t40"><svg><use href="#i-heart"/></svg></span><div><h2>Apoyar al canal</h2><p class="muted pc-only">Abre el canal en un navegador propio de esta cuenta. Entra en Kick la primera vez; seguir o pagar lo confirmas tú allí.</p><p class="muted web-only">Abre el canal en este navegador, con la cuenta de Kick que tengas iniciada aquí.</p></div></div>

@@ -30,6 +30,13 @@ class SessionConfig(BaseModel):
     daily_budget_usd: float = Field(default=1.0, ge=0, le=100)
     require_approval: bool = False  # True = modo revisión: tú apruebas cada mensaje
     skip_if_not_live: bool = True
+    read_chat: bool = True         # solo en la web: tener en cuenta lo que escribe la gente en el chat
+    # Horario: fuera de él no comenta ni gasta. Si termina antes de empezar, cruza la medianoche
+    schedule_on: bool = False
+    schedule_days: str = Field(default="0123456", pattern=r"^[0-6]{0,7}$")   # 0 = lunes
+    schedule_start: str = Field(default="18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    schedule_end: str = Field(default="23:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    timezone: str = Field(default="", max_length=60)   # zona del navegador (America/Bogota); vacía = la del equipo
 
     @field_validator("channel_slug")
     @classmethod
@@ -45,6 +52,8 @@ class SessionConfig(BaseModel):
     def _intervals(self) -> "SessionConfig":
         if self.max_interval_s < self.min_interval_s:
             raise ValueError("El intervalo máximo debe ser >= al mínimo")
+        if self.schedule_on and not self.schedule_days:
+            raise ValueError("Elige al menos un día en el horario")
         return self
 
 

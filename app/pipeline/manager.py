@@ -32,9 +32,15 @@ class AppContext:
     # Lo último enviado en cada canal por cualquiera de tus cuentas, para que no repitan lo mismo
     channel_memory: dict[str, RecentMemory] = field(default_factory=dict)
     captures: CaptureHub = field(init=False)
+    notifier: Any = None   # avisos por Discord (app/notify.py)
+    chat: Any = None       # chat del canal en vivo, solo en la web (app/kick/chat.py)
 
     def __post_init__(self) -> None:
         self.captures = CaptureHub(self.settings.max_parallel_captures)
+
+    def notify(self, key: str, text: str, repeat: float = 6 * 3600) -> None:
+        if self.notifier:
+            self.notifier.emit(key, text, repeat)
 
 
 @dataclass
