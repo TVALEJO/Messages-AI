@@ -99,10 +99,9 @@
     <!-- Inicio -->
     <section class="view" id="view-welcome">
       <div class="cover hello">
-        <span class="star chat" aria-hidden="true"><svg><use href="#i-chat"/></svg></span>
-        <span class="star ai" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
+        <span class="bell" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
         <div class="hello-text">
-          <h2>Tu chat y tu IA, hablando</h2>
+          <h2>Una IA viva en tu chat</h2>
           <p>Comentarios con IA en el chat de Kick, según lo que pasa en el directo. Tres pasos y listo.</p>
         </div>
       </div>
@@ -290,9 +289,8 @@
 <template id="accViewTpl">
   <section class="view acc-view hidden">
     <div class="cover">
-      <span class="star chat avatar"></span>
-      <span class="star ai" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
       <div class="who">
+        <span class="avatar face"></span>
         <h2 class="username"></h2>
         <div class="who-line"><span class="chip state"></span><span class="chip live hidden"></span></div>
         <input class="label-input" placeholder="Etiqueta, por ejemplo: Minecraft" maxlength="60" aria-label="Etiqueta de la cuenta">
@@ -302,6 +300,7 @@
         <button class="btn pause"><svg class="ic"><use href="#i-pause"/></svg><span>Pausar</span></button>
         <button class="btn stop"><svg class="ic"><use href="#i-stop"/></svg>Detener</button>
       </div>
+      <span class="bell" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
       <div class="brain">
         <strong class="brain-name"></strong>
         <span class="brain-model mono"></span>
