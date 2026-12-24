@@ -1,16 +1,16 @@
-/* Messages AI: azul acero sobre negro, oscuro por defecto y tema claro.
-   Un color, un significado: hielo = elegido, azul = acción, turquesa = lo que oye. */
+/* Messages AI: azul y dorado sobre negro, oscuro por defecto y tema claro.
+   Un color, un significado: hielo = elegido, azul = acción y el chat, dorado = la IA y lo que dice. */
 @font-face { font-family: Geist; src: url(fonts/geist-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url(fonts/geist-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 :root, [data-theme="dark"] {
-  --bg: #05070d; --surface: rgba(7,10,18,.86); --surface-2: #161c2e;
+  --bg: #05070d; --surface: rgba(6,10,20,.84); --surface-2: #151d33;
   --line: #1c2438; --line-2: #2c3753;
   --text: #edf1fb; --text-2: #9aa5bf;
   --accent: #3a59e8; --accent-hover: #4868f5; --accent-text: #9dbbff; --accent-soft: rgba(72,104,245,.17); --accent-line: rgba(98,130,255,.55);
-  --picked: #dbe6fd; --on-picked: #0b1224; --tile: #3350cf; --said: #2e46b4; --heard: #0f3a42; --heard-text: #d5f3f5;
+  --picked: #dbe6fd; --on-picked: #0b1224; --tile: #2f55d8; --gold: #b86a14; --said: #7d4a12; --said-text: #fff3e0; --heard: #14305f; --heard-text: #dbe9ff;
   --ok: #45cf95; --warn: #eeb94e; --danger: #f0686d; --info: #8fb3c9;
   --shadow: 0 14px 34px -16px rgba(0,0,0,.8);
-  --input: #0a0e19;
+  --input: #080d1a; --plate: rgba(3,6,15,.78);
   color-scheme: dark;
 }
 [data-theme="light"] {
@@ -18,7 +18,7 @@
   --line: #d9e1f0; --line-2: #bfcbe2;
   --text: #0e1526; --text-2: #5a6780;
   --accent: #2c4bd6; --accent-hover: #3a59e8; --accent-text: #2743c4; --accent-soft: rgba(44,75,214,.10); --accent-line: rgba(44,75,214,.42);
-  --picked: #16203a; --on-picked: #ffffff; --tile: #2c4bd6; --said: #2c4bd6; --heard: #d5eef0; --heard-text: #0c3338;
+  --picked: #16203a; --on-picked: #ffffff; --tile: #2c4bd6; --gold: #a85c0c; --said: #ffe3bd; --said-text: #3d2204; --heard: #dbe6ff; --heard-text: #10244d;
   --ok: #17814f; --warn: #8f6106; --danger: #c22f35; --info: #3f6a80;
   --shadow: 0 14px 34px -18px rgba(20,40,90,.35);
   --input: #f8fafe;
@@ -35,7 +35,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 #fondo { position: fixed; inset: 0 0 auto; width: 100%; height: 100vh; height: 100lvh; z-index: -1; pointer-events: none; }
-#fondo[data-fallback] { background: linear-gradient(160deg, #0d1d3a, #05070d 55%, #0a2a33); }
+#fondo[data-fallback] { background: linear-gradient(160deg, #0c2148, #03060f 55%, #2b1609); }
 [data-theme="light"] #fondo { display: none; }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 html, body { margin: 0; height: 100%; }
@@ -69,6 +69,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .t32 { width: 32px; height: 32px; border-radius: 10px; }
 .t26 { width: 26px; height: 26px; border-radius: 8px; }
 .app-logo { flex: none; border-radius: 50%; }
+.tile.gold { background: var(--gold); }
 .tile.off { background: var(--surface-2); color: var(--text-2); }
 
 /* estructura: la marca va suelta sobre el fondo; menú y contenido, en paneles */
@@ -105,7 +106,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%;
   background: #23304f; color: #dbe6fd; font-weight: 600; font-size: 13px; text-transform: uppercase;
 }
-.avatar.big { width: 52px; height: 52px; font-size: 20px; }
 
 .main { min-width: 0; padding: 18px 0 60px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
@@ -121,8 +121,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
 .sec-title { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
 .sec-title > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.hero { display: flex; align-items: center; gap: 18px; padding: 24px; }
-.hero h2 { font-size: 20px; margin-bottom: 4px; }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .step { display: flex; align-items: center; gap: 16px; border-radius: var(--r16); padding: 16px 18px; }
 .step-body { flex: 1; }
@@ -149,21 +147,39 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 #view-settings .card { break-inside: avoid; margin-bottom: 16px; }
 .col { display: flex; flex-direction: column; gap: 16px; }
 
-/* cabecera de cuenta */
-/* portada: aquí el fondo se ve entero; lo que se lee lleva su chapa */
-.acc-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; min-height: 210px; padding: 18px; background: none; }
-[data-theme="light"] .acc-head { min-height: 0; background: var(--surface); }  /* sin fondo que enseñar */
-.acc-head .username { font-size: 32px; font-weight: 700; line-height: 1.1; }
-[data-theme="dark"] .acc-head .username { padding: 5px 14px 7px; border-radius: 13px; background: var(--bg); }
-.acc-head .chip:not(.live.on) { background: var(--bg); }
-.acc-head .chip { height: 28px; }
-.acc-head .avatar { width: 76px; height: 76px; font-size: 30px; border: 4px solid var(--bg); }
-.acc-head .btn { height: 42px; }
-.acc-head .btn:disabled { opacity: 1; color: var(--text-2); background: var(--surface-2); border-color: var(--line-2); }
-.who { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 6px; }
+/* portada: abierta al fondo. La cuenta va dentro de la estrella azul y la IA, en la dorada */
+.cover {
+  --star: 148px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; justify-items: center;
+  gap: 18px 12px; padding: 34px 0 14px;
+}
+.star { display: grid; place-items: center; width: var(--star); height: var(--star); border-radius: 50%; background: none; color: #eaf3ff; font: 700 50px var(--font); text-transform: uppercase; }
+.star svg { width: 40%; height: 40%; stroke-width: 1.5; }
+.star.chat { grid-area: 1 / 1; }
+.star.ai { grid-area: 1 / 3; color: #ffedd2; }
+[data-theme="light"] .star.chat { background: var(--tile); }
+[data-theme="light"] .star.ai { background: var(--gold); }
+.who, .brain { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.who { grid-area: 2 / 1; }
+.brain { grid-area: 2 / 3; }
+.cover .controls { grid-area: 2 / 2; }
+.username, .brain-name { max-width: 100%; padding: 3px 13px 5px; border-radius: 12px; font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.025em; overflow-wrap: anywhere; text-align: center; }
+.brain-model { max-width: 100%; padding: 4px 11px; border-radius: 9px; color: var(--text-2); overflow-wrap: anywhere; text-align: center; }
+[data-theme="dark"] :is(.username, .brain-name, .brain-model, .hello-text) { background: var(--plate); }
+.brain-model:empty { display: none; }
+.cover .who-line { justify-content: center; }
 .who-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.label-input { max-width: 280px; padding: 7px 12px !important; font-size: 13px; }
-.controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.cover .chip { height: 26px; }
+[data-theme="dark"] .cover .chip:not(.live.on) { background: var(--bg); }
+.cover .btn { height: 42px; }
+.cover .btn:disabled { opacity: 1; color: var(--text-2); background: var(--surface-2); border-color: var(--line-2); }
+.hello { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hello-text { grid-area: 2 / 1 / 3 / 4; max-width: 560px; padding: 10px 20px 14px; border-radius: 16px; text-align: center; }
+.hello-text h2 { margin-bottom: 4px; font-size: 26px; font-weight: 700; }
+/* con la portada delante, el modelo ya se lee en su estrella */
+.main:has(.acc-view:not(.hidden)) #aiChip:not(.warn) { display: none; }
+.label-input { max-width: 240px; text-align: center; padding: 7px 12px !important; font-size: 13px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
 /* botones (píldora) */
 .btn {
@@ -308,9 +324,9 @@ label.switch { flex-direction: row; align-items: center; gap: 10px; cursor: poin
 .history time { font: 11.5px var(--mono); }
 .history .st { font-size: 12px; }
 .history .txt { min-width: 0; overflow-wrap: anywhere; }
-.history .st-sent { align-self: flex-end; max-width: 78%; justify-content: flex-end; padding: 9px 13px 7px; border-radius: 16px 16px 5px 16px; background: var(--said); color: #fff; }
+.history .st-sent { align-self: flex-end; max-width: 78%; justify-content: flex-end; padding: 9px 13px 7px; border-radius: 16px 16px 5px 16px; background: var(--said); color: var(--said-text); }
 .history .st-sent .txt { order: -1; flex: 1 1 100%; font-size: 14px; }
-.history .st-sent time, .history .st-sent .st { font-size: 11px; color: #d9e2ff; }
+.history .st-sent time, .history .st-sent .st { font-size: 11px; color: inherit; opacity: .8; }
 .history .st-error .st, .history .st-failed .st { color: var(--danger); }
 
 /* progreso y notas */
@@ -360,10 +376,12 @@ label.switch { flex-direction: row; align-items: center; gap: 10px; cursor: poin
   .main { padding: 12px 0 calc(40px + env(safe-area-inset-bottom)); }
   .card { padding: 16px; }
   .top { margin-bottom: 10px; }
-  .acc-head { min-height: 230px; padding: 12px; }
-  .acc-head .username { font-size: 24px; }
-  .acc-head .avatar { width: 60px; height: 60px; font-size: 24px; }
-  .acc-head .who { min-width: 0; }
+  .cover { --star: 104px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 8px; padding: 30px 0 6px; }
+  .star { font-size: 36px; }
+  .star.ai, .brain { grid-column: 2; }
+  .username, .brain-name { font-size: 19px; }
+  .cover .controls { grid-area: 3 / 1 / 4 / 3; }
+  .hello-text { grid-area: 2 / 1 / 3 / 3; }
   .top-right { min-width: 0; }
   #viewTitle { white-space: nowrap; }
   .top-right #aiChip:not(.warn) { display: none; }
@@ -371,7 +389,6 @@ label.switch { flex-direction: row; align-items: center; gap: 10px; cursor: poin
   .form input, .form textarea, .form select, .label-input, .pend textarea, .pool-model input { font-size: 16px !important; }  /* iOS amplía la página con menos */
   .btn { min-height: 44px; }
   .btn.icon { min-width: 44px; }
-  .acc-head { flex-wrap: wrap; }
   .controls { width: 100%; }
   .controls .btn { flex: 1 1 0; justify-content: center; padding-left: 8px; padding-right: 8px; }
   .banner { flex-wrap: wrap; }

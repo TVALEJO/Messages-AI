@@ -9,6 +9,7 @@
  *   s   pantallas de alto bajadas (para que cada capa se mueva a su ritmo)
  *   t   segundos
  *   uFocus centro (x,y) y radio (z) de lo importante de la página, en unidades de uv; lo da opts.focus()
+ *   uSize cuarto dato opcional de opts.focus(): tamaño de la pieza, si no basta con el radio
  *   uMood 0..1, estado del producto (por ejemplo, en directo); lo da opts.mood() y entra poco a poco
  *   fx(x) posición horizontal que se encoge en pantallas estrechas: sin ella, la luz se sale del móvil
  * El motor pone los colores (uBase, uAcc, uLit, uTint), el ruido, la viñeta y el tramado contra las bandas.
@@ -22,7 +23,7 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-uniform vec2 uRes;uniform float uTime;uniform vec2 uMouse;uniform float uScroll;uniform vec3 uFocus;uniform float uMood;
+uniform vec2 uRes;uniform float uTime;uniform vec2 uMouse;uniform float uScroll;uniform vec3 uFocus;uniform float uSize;uniform float uMood;
 uniform vec3 uBase;uniform vec3 uAcc;uniform vec3 uLit;uniform vec3 uTint;
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
@@ -77,7 +78,7 @@ function startWall(canvas, frag, { fps = 30, scale = 0.6, colors = {}, time = nu
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const u = (n) => gl.getUniformLocation(prog, n);
-  const [uRes, uTime, uMouse, uScroll, uFocus, uMood] = ['uRes', 'uTime', 'uMouse', 'uScroll', 'uFocus', 'uMood'].map(u);
+  const [uRes, uTime, uMouse, uScroll, uFocus, uSize, uMood] = ['uRes', 'uTime', 'uMouse', 'uScroll', 'uFocus', 'uSize', 'uMood'].map(u);
   const pal = { ...COLORS, ...colors };
   gl.uniform3fv(u('uBase'), rgb(pal.base));
   gl.uniform3fv(u('uAcc'), rgb(pal.acc));
@@ -111,7 +112,9 @@ function startWall(canvas, frag, { fps = 30, scale = 0.6, colors = {}, time = nu
     gl.uniform1f(uScroll, scroll);
     gl.uniform1f(uMood, feel);
     // Sin elemento que seguir, un sitio razonable: a la derecha y encogido en el móvil.
-    gl.uniform3f(uFocus, ...(focus?.() ?? [0.32 * Math.min(1, w / h / 1.5), 0.08, 0.34]));
+    const [fx, fy, reach, size = reach * 0.36] = focus?.() ?? [0.32 * Math.min(1, w / h / 1.5), 0.08, 0.34];
+    gl.uniform3f(uFocus, fx, fy, reach);
+    gl.uniform1f(uSize, size);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const frame = (now) => {
@@ -170,47 +173,108 @@ function startWall(canvas, frag, { fps = 30, scale = 0.6, colors = {}, time = nu
   };
 }
 
-// Fondo «Damasco»: dos voces que se entrelazan sin mezclarse. Cada pocos segundos una voz recorre
-// el metal y lo enciende; más a menudo cuando alguna cuenta está activa.
-const DAMASCO = `float fold(vec2 q,vec2 b){return noise(q*1.1+b*1.5+3.)+.40*noise(q*2.4+b*1.3+9.);}
+// Fondo «Binaria»: la estrella azul es el chat y la dorada, la IA.
+const BINARIA = `// Conversa: dos estrellas que se hablan. La azul es el chat y la dorada es la IA; la materia va de una a otra y cada mensaje cruza el puente (uMood).
+// uFocus.xy es el punto medio, uFocus.z la mitad de la distancia entre las dos y uSize su radio.
+vec3 astros(vec2 p,float corte,float t){
+  vec2 i=floor(p),f=fract(p)-.5;float h=hash(i);
+  vec2 c=.62*(vec2(hash(i+3.1),hash(i+7.7))-.5);float d=length(f-c);
+  return mix(uAcc+.3,uLit,hash(i+5.))*step(corte,h)*(.78+.22*sin(t*(.5+h*1.4)+h*40.))*(exp(-d*d*900.)+.10*exp(-d*22.));
+}
+// Espiral de materia que cae girando hacia la estrella. l: distancia; an: ángulo sin costura.
+float giro(vec2 d,float l,float R,float v,float t){
+  vec2 e=rot(-2.6*log(l/R+.25)+t*v)*(d/max(l,1e-4));
+  float lr=log(l/R+.2);
+  float a=noise(e*2.6+vec2(lr*1.6+t*.10,3.)),b=noise(e*6.5+vec2(5.,lr*3.2+t*.20)),c=noise(e*15.+vec2(lr*4.+t*.3,1.));
+  return .48*a+.33*b+.19*c;
+}
+vec3 estrella(vec2 d,float R,vec3 tono,float brillo,float t){
+  float l=length(d),q=l/R;
+  float dentro=smoothstep(1.02,.98,q);
+  float x=max(q-1.,0.);
+  vec3 halo=mix(tono,uLit,.5)*exp(-x*9.)*.70+tono*(.36*exp(-x*2.6)+.10*exp(-x*.8));
+  if(q>1.02)return halo*brillo;                // fuera del disco no hace falta calcular la superficie
+  // Superficie: granos de plasma que hierven, más oscura en el centro para que el logo se lea.
+  float z=sqrt(max(1.-q*q,0.));vec2 s=d/R/(1.+.55*z);
+  float pl=fbm(s*3.4+vec2(t*.06,-t*.04)+.7*vec2(noise(s*5.+t*.09),noise(s*5.+8.-t*.07)));
+  float gr=smoothstep(.34,.72,pl);
+  vec3 sup=tono*(.10+.42*gr)*(1.-.55*z)+mix(tono,uLit,.6)*pow(gr,3.)*.42*(1.-.7*z);
+  sup+=mix(tono,uLit,.45)*pow(1.-z,3.)*.75;
+  return (sup*dentro+halo*(1.-dentro))*brillo;
+}
 vec3 wall(vec2 uv,vec2 m,float s,float t){
-  float T=t*(.4+.8*uMood);
-  vec2 o=uv-m*.5-vec2(0.,s*.14),p=rot(-.42)*o,q=p*vec2(1.,1.75)+vec2(T*.022,0.);
-  // La voz: una onda que nace arriba a la derecha y cruza todo.
-  float c=t/mix(13.,7.5,uMood),n=floor(c),a=fract(c)*2.6;
-  vec2 S=vec2(fx(.62+.25*(hash(vec2(n,1.))-.5)),.30-.5*hash(vec2(n,4.)));
-  float D=length(o-S)+.10*(noise(o*3.+n)-.5),x=D-a;
-  float wave=exp(-x*x*(x>0.?260.:9.))*exp(-a*.75)*smoothstep(0.,.12,a);
-  vec2 f1=vec2(noise(q*1.2+vec2(0.,T*.05)),noise(q*1.2+vec2(5.2,1.3)-T*.04));
-  vec2 b=vec2(noise(q*1.9+f1*1.9+vec2(T*.03,7.)),noise(q*1.9+f1*1.9+vec2(2.8,-T*.035)));
-  float e=.012,h=fold(q,b);
-  vec2 g=vec2(fold(q+vec2(e,0.),b)-h,fold(q+vec2(0.,e),b)-h)/e;
-  g+=(b-.5)*.9;                                               // los nudos también inclinan el metal
-  float k=h*10.5+b.x*2.2+T*.07,id=floor(k),f=fract(k),r=hash(vec2(id,2.)),voice=mod(id,2.);
-  float w=.52+.30*r,y=f/w,aw=.035;
-  float band=smoothstep(0.,aw,f)*smoothstep(w+aw,w-.02,f);
-  // Cada veta es un cordón redondo: canto claro, lomo y sombra.
-  float dome=sqrt(max(1.-(2.*y-1.)*(2.*y-1.),0.));
-  vec3 N=normalize(vec3(normalize(g+1e-4)*(2.*y-1.)*.95,.35+dome));
-  vec3 L=normalize(vec3(.55+.25*sin(t*.11),.75,.62));
-  float dif=max(dot(N,L),0.),sp=pow(max(dot(N,normalize(L+vec3(0.,0.,1.))),0.),26.);
-  // Tornasol: el color gira con la inclinación, del azul al turquesa y al violeta.
-  float hue=voice*.42+.55*b.y+.35*N.x+.10*sin(T*.1);
-  vec3 vio=vec3(.50,.16,.95),mag=vec3(.92,.20,.62);
-  vec3 col=mix(uAcc,uTint,smoothstep(.25,.62,hue));col=mix(col,vio,smoothstep(.62,.86,hue));col=mix(col,mag,smoothstep(.90,1.15,hue)*.8);
-  float side=.34+.66*smoothstep(-.85,.45,uv.x+uv.y*.5);
-  float sweep=.45+.55*smoothstep(.3,.75,noise(p*1.4+vec2(-T*.07,T*.03)));
-  vec3 out_=uBase+col*band*(.05+.55*dif*dif)*sweep*side;
-  out_+=mix(col,vec3(1.),.45)*sp*band*.55*sweep*side;
-  // Al pasar la voz se enciende el surco entre vetas y el metal devuelve la luz.
-  float groove=(1.-band)*smoothstep(.0,.35,1.-abs((f-w)/(1.-w)*2.-1.));
-  vec3 hot=mix(uTint,mag,smoothstep(.35,.75,b.x));
-  out_+=hot*groove*(.05*sweep+1.25*wave)+col*band*wave*(.30+.9*dif);
-  return out_/(1.+.85*dot(out_,vec3(.3,.5,.2)));
+  vec2 o=uv;                                   // las estrellas siguen a la interfaz: su sitio lo da uFocus
+  vec2 c=uFocus.xy-m*.2;float H=uFocus.z,R=uSize;
+  vec2 A=c-vec2(H,0.),B=c+vec2(H,0.);
+  vec2 da=o-A,db=o-B;float la=length(da),lb=length(db);
+  vec3 oro=uTint,azul=uAcc;
+  float viva=mix(.30,1.,uMood);
+  // Fondo: dos nubes de galaxia, fría a un lado y cálida al otro, que se mezclan en medio.
+  float lado=smoothstep(-1.6,1.6,(o.x-c.x)/H);
+  vec2 g=rot(.35)*(uv-vec2(0.,s*.15)-m*.1);
+  vec2 w=vec2(fbm(g*2.+vec2(t*.014,0.)),fbm(g*2.+vec2(4.2,-t*.012)));
+  float polvo=smoothstep(.36,.86,fbm(rot(.8)*g*vec2(1.5,2.3)+w*2.6+vec2(-t*.018,0.)));
+  vec3 frio=vec3(.015,.075,.26),calido=vec3(.19,.055,.09);
+  vec3 col=uBase+mix(frio,calido,lado*.75)*polvo*(.75+.65*viva);
+  col+=mix(vec3(.02,.20,.36),vec3(.30,.12,.05),lado)*polvo*smoothstep(.52,.80,w.x)*.55;
+  vec2 se=uv-vec2(t*.0022,s*.08);float limpio=1.-.65*polvo;
+  col+=astros(se*26.-m*8.,.87,t)*.75*limpio+astros(rot(.7)*se*52.-m*14.,.90,t+9.)*.46*limpio;
+  // Discos de materia: giran en sentido contrario y caen hacia cada estrella.
+  float xa=max(la/R-1.,0.),xb=max(lb/R-1.,0.);
+  float ga=0.,gb=0.;                           // solo donde el disco se ve
+  if(xa>0.&&xa<6.)ga=giro(da,la,R,.22,t);
+  if(xb>0.&&xb<6.)gb=giro(db,lb,R,-.19,t+30.);
+  float ha=smoothstep(.36,.80,ga),hb=smoothstep(.36,.80,gb);
+  float da1=exp(-xa*.95)*smoothstep(.0,.25,xa),db1=exp(-xb*.95)*smoothstep(.0,.25,xb);
+  col+=mix(azul,vec3(.10,.75,.95),ga)*ha*ha*da1*1.25*viva;
+  col+=mix(vec3(.95,.24,.20),oro,gb)*hb*hb*db1*1.15*viva;
+  // Puente: dos cauces en ese, uno de ida y otro de vuelta. u va de 0 (azul) a 1 (dorada).
+  float u=(o.x-A.x)/(2.*H),uu=clamp(u,0.,1.),arco=sin(3.14159*uu);
+  float en=smoothstep(-.02,.10,u)*smoothstep(1.02,.90,u);
+  float ciclo=t/mix(11.,5.2,uMood),n=floor(ciclo),f=fract(ciclo);
+  for(int i=0;i<2;i++){
+    float k=float(i),sg=1.-2.*k;               // 0: el chat habla, 1: la IA contesta
+    float av=k<.5?uu:1.-uu;                    // avance en el sentido del cauce
+    float eje=sg*R*(.86*arco+.26*sin(uu*6.2832+t*.25)*arco)+R*.16*(noise(vec2(uu*4.-sg*t*.35,k*9.))-.5);
+    float y=o.y-c.y-eje,an=R*(.14+.26*arco);
+    if(en<=0.||abs(y)>3.*an)continue;
+    float hb1=noise(vec2(av*H/R*2.5-t*.9,y/R*6.+k*20.)),hb2=noise(vec2(av*H/R*6.8-t*1.7,y/R*15.+k*7.));
+    float hilo=smoothstep(.30,.85,.62*hb1+.38*hb2);
+    float cauce=exp(-y*y/(an*an));
+    // Del azul al dorado pasando por magenta, para que el cruce no se ensucie.
+    vec3 tono=mix(vec3(.08,.50,1.),vec3(.88,.22,.80),smoothstep(.05,.55,uu));tono=mix(tono,vec3(1.,.56,.16),smoothstep(.50,.95,uu));
+    col+=tono*cauce*(.14+1.05*hilo)*en*mix(.28,1.,uMood);
+    // El mensaje: un pulso que sale, cruza y deja estela. Primero uno, luego el otro contesta.
+    float pa=clamp((f-k*.5)*2.35,0.,1.3),dx=av-pa*1.05+.02,on=step(k*.5,f)*step(pa,1.25);
+    float cab=exp(-dx*dx*(dx>0.?340.:120.)*H*H/(R*R)),est=exp(min(dx,0.)*9.)*step(dx,0.);
+    float fino=exp(-y*y/(an*an*.10));
+    float ap=smoothstep(0.,.08,pa)*smoothstep(1.2,.95,pa);
+    col+=(mix(tono,uLit,.75)*cab*exp(-y*y/(an*an*.35))*1.7+tono*est*(.55*fino+.45*cauce*hilo))*on*ap*en*mix(.35,1.,uMood);
+  }
+  // Cada estrella se aviva al recibir el mensaje de la otra.
+  float ra=exp(-pow((f-.0)*6.,2.))+exp(-pow((f-.96)*7.,2.)),rb=exp(-pow((f-.46)*6.,2.));
+  float ondA=la/R-1.-fract(f+.04)*4.5,ondB=lb/R-1.-fract(f-.44+1.)*4.5;
+  col+=azul*exp(-ondA*ondA*14.)*exp(-xa*.8)*.30*uMood*(1.-smoothstep(.6,1.,fract(f+.04)));
+  col+=oro*exp(-ondB*ondB*14.)*exp(-xb*.8)*.26*uMood*(1.-smoothstep(.6,1.,fract(f-.44+1.)));
+  float ma=smoothstep(1.02,.98,la/R),mb=smoothstep(1.02,.98,lb/R);
+  col*=(1.-.96*ma)*(1.-.96*mb);
+  col+=estrella(da,R,vec3(.16,.50,1.),viva*(.80+.32*ra*uMood),t);
+  col+=estrella(db,R,vec3(1.,.50,.17),viva*(.76+.32*rb*uMood),t+20.);
+  return col/(1.+.78*dot(col,vec3(.3,.5,.2)));
 }`;
 
-const wall = startWall(document.getElementById("fondo"), DAMASCO, {
-  fps: 24, scale: 0.75, colors: { base: "#04050c", acc: "#3a5cff", tint: "#14c4d6" },
+// Las dos estrellas salen detrás de los huecos de la portada que se esté viendo.
+function stars() {
+  const [a, b] = [...document.querySelectorAll(".view:not(.hidden) .star")].map((el) => el.getBoundingClientRect());
+  if (!b?.width) return [0.1, 0.02, 0.52, 0.12];  // sin portada, grandes y detrás de los paneles
+  const h = innerHeight, at = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+  const [ax, ay] = at(a), [bx] = at(b);
+  return [((ax + bx) / 2 - innerWidth / 2) / h, (h / 2 - ay) / h, (bx - ax) / 2 / h, a.width / 2 / h];
+}
+
+const wall = startWall(document.getElementById("fondo"), BINARIA, {
+  fps: 24, scale: 0.75, focus: stars,
+  colors: { base: "#03060f", acc: "#2f6bff", tint: "#ffb14a", lit: "#e2f3ff" },
   mood: () => (document.documentElement.dataset.activa === "1" ? 1 : 0),
 });
 // En el tema claro el fondo es liso: no gasta nada.

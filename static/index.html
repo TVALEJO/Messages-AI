@@ -68,7 +68,7 @@
       </button>
 
       <div class="nav-label">Configuración</div>
-      <button class="nav-item" data-view="ai"><span class="tile t26"><svg><use href="#i-spark"/></svg></span><span class="nav-text">APIs de IA</span><span class="nav-dot warn hidden" id="aiDot"></span></button>
+      <button class="nav-item" data-view="ai"><span class="tile t26 gold"><svg><use href="#i-spark"/></svg></span><span class="nav-text">APIs de IA</span><span class="nav-dot warn hidden" id="aiDot"></span></button>
       <button class="nav-item" data-view="sync"><span class="tile t26"><svg><use href="#i-cloud"/></svg></span><span class="nav-text">Sincronización</span></button>
       <button class="nav-item" data-view="settings"><span class="tile t26"><svg><use href="#i-sliders"/></svg></span><span class="nav-text">Ajustes</span><span class="nav-dot accent hidden" id="updDot"></span></button>
     </nav>
@@ -98,11 +98,12 @@
 
     <!-- Inicio -->
     <section class="view" id="view-welcome">
-      <div class="card hero">
-        <img class="app-logo t52" src="/static/logo.png?v=__V__" alt="">
-        <div>
-          <h2>Bienvenido a Messages AI</h2>
-          <p class="muted">Comentarios con IA en el chat de Kick, según lo que pasa en el directo. Tres pasos y listo.</p>
+      <div class="cover hello">
+        <span class="star chat" aria-hidden="true"><svg><use href="#i-chat"/></svg></span>
+        <span class="star ai" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
+        <div class="hello-text">
+          <h2>Tu chat y tu IA, hablando</h2>
+          <p>Comentarios con IA en el chat de Kick, según lo que pasa en el directo. Tres pasos y listo.</p>
         </div>
       </div>
       <p id="kickWarn" class="banner danger hidden"><svg class="ic"><use href="#i-alert"/></svg><span>Esta copia no trae la conexión con Kick integrada. Descarga MessagesAI.exe desde la página de Releases de GitHub.</span></p>
@@ -113,7 +114,7 @@
           <a class="btn kick" id="kickConnect" href="/login" target="_blank" rel="noopener"><svg class="ic logo"><use href="#i-kick"/></svg>Conectar con Kick</a>
         </li>
         <li class="card step" id="stepAI">
-          <span class="tile t32"><svg><use href="#i-spark"/></svg></span>
+          <span class="tile t32 gold"><svg><use href="#i-spark"/></svg></span>
           <div class="step-body"><h3>Pega tu API key</h3><p class="muted">Detecto el proveedor y elijo el modelo. Puedes añadir varias.</p></div>
           <button class="btn primary" data-go="ai">Elegir IA</button>
         </li>
@@ -288,16 +289,22 @@
 
 <template id="accViewTpl">
   <section class="view acc-view hidden">
-    <div class="card acc-head">
-      <span class="avatar big"></span>
+    <div class="cover">
+      <span class="star chat avatar"></span>
+      <span class="star ai" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
       <div class="who">
-        <div class="who-line"><h2 class="username"></h2><span class="chip state"></span><span class="chip live hidden"></span></div>
+        <h2 class="username"></h2>
+        <div class="who-line"><span class="chip state"></span><span class="chip live hidden"></span></div>
         <input class="label-input" placeholder="Etiqueta, por ejemplo: Minecraft" maxlength="60" aria-label="Etiqueta de la cuenta">
       </div>
       <div class="controls">
         <button class="btn primary start"><svg class="ic"><use href="#i-play"/></svg>Activar</button>
         <button class="btn pause"><svg class="ic"><use href="#i-pause"/></svg><span>Pausar</span></button>
         <button class="btn stop"><svg class="ic"><use href="#i-stop"/></svg>Detener</button>
+      </div>
+      <div class="brain">
+        <strong class="brain-name"></strong>
+        <span class="brain-model mono"></span>
       </div>
     </div>
     <div class="banner warn loggedout hidden"><svg class="ic"><use href="#i-logout"/></svg><span>La sesión de esta cuenta está cerrada. Su configuración se conserva.</span><button class="btn small primary relogin">Volver a entrar</button></div>
