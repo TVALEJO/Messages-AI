@@ -173,108 +173,137 @@ function startWall(canvas, frag, { fps = 30, scale = 0.6, colors = {}, time = nu
   };
 }
 
-// Fondo «Binaria»: la estrella azul es el chat y la dorada, la IA.
-const BINARIA = `// Conversa: dos estrellas que se hablan. La azul es el chat y la dorada es la IA; la materia va de una a otra y cada mensaje cruza el puente (uMood).
-// uFocus.xy es el punto medio, uFocus.z la mitad de la distancia entre las dos y uSize su radio.
+// Fondo «Medusa»: la IA es una criatura de luz; lo que oye sube azul por sus hilos y lo que dice baja dorado.
+const MEDUSA = `// Conversa: la IA es una medusa de luz que nada entre estrellas. Lo que oye sube azul por sus hilos y lo que dice baja dorado hasta tu cuenta. uMood la despierta.
+// uFocus.xy es la campana, uFocus.z su radio y uSize el ángulo (radianes) hacia el que nada.
 vec3 astros(vec2 p,float corte,float t){
   vec2 i=floor(p),f=fract(p)-.5;float h=hash(i);
   vec2 c=.62*(vec2(hash(i+3.1),hash(i+7.7))-.5);float d=length(f-c);
-  return mix(uAcc+.3,uLit,hash(i+5.))*step(corte,h)*(.78+.22*sin(t*(.5+h*1.4)+h*40.))*(exp(-d*d*900.)+.10*exp(-d*22.));
+  return mix(uAcc+.2,uLit,hash(i+5.))*step(corte,h)*(.78+.22*sin(t*(.5+h*1.4)+h*40.))*(exp(-d*d*900.)+.10*exp(-d*22.));
 }
-// Espiral de materia que cae girando hacia la estrella. l: distancia; an: ángulo sin costura.
-float giro(vec2 d,float l,float R,float v,float t){
-  vec2 e=rot(-2.6*log(l/R+.25)+t*v)*(d/max(l,1e-4));
-  float lr=log(l/R+.2);
-  float a=noise(e*2.6+vec2(lr*1.6+t*.10,3.)),b=noise(e*6.5+vec2(5.,lr*3.2+t*.20)),c=noise(e*15.+vec2(lr*4.+t*.3,1.));
-  return .48*a+.33*b+.19*c;
+// Latido: contrae deprisa y se abre despacio, como una medusa de verdad.
+float latido(float t){float f=fract(t);return smoothstep(0.,.28,f)*(1.-smoothstep(.28,1.,f));}
+// Medio ancho de la campana a la altura y (0 es el ecuador, h la punta).
+float ancho(float y,float w,float h,float k){
+  return y>0.?w*pow(max(1.-pow(y/h,2.3),0.),.5):w*(1.+.10*y-(.35+1.2*k)*y*y)*(1.-.55*smoothstep(-.17,-.50,y)*smoothstep(-.17,-.50,y));
 }
-vec3 estrella(vec2 d,float R,vec3 tono,float brillo,float t){
-  float l=length(d),q=l/R;
-  float dentro=smoothstep(1.02,.98,q);
-  float x=max(q-1.,0.);
-  vec3 halo=mix(tono,uLit,.5)*exp(-x*9.)*.70+tono*(.36*exp(-x*2.6)+.10*exp(-x*.8));
-  if(q>1.02)return halo*brillo;                // fuera del disco no hace falta calcular la superficie
-  // Superficie: granos de plasma que hierven, más oscura en el centro para que el logo se lea.
-  float z=sqrt(max(1.-q*q,0.));vec2 s=d/R/(1.+.55*z);
-  float pl=fbm(s*3.4+vec2(t*.06,-t*.04)+.7*vec2(noise(s*5.+t*.09),noise(s*5.+8.-t*.07)));
-  float gr=smoothstep(.34,.72,pl);
-  vec3 sup=tono*(.10+.42*gr)*(1.-.55*z)+mix(tono,uLit,.6)*pow(gr,3.)*.42*(1.-.7*z);
-  sup+=mix(tono,uLit,.45)*pow(1.-z,3.)*.75;
-  return (sup*dentro+halo*(1.-dentro))*brillo;
+// Hermana lejana: solo silueta y cuatro hilos.
+vec3 lejana(vec2 p,float t){
+  float k=latido(t*.20),w=1.-.16*k,h=.80+.12*k,e=abs(p.x)/max(ancho(p.y,w,h,k),.02);
+  float in1=smoothstep(1.06,.90,e)*smoothstep(-.34,-.26,p.y)*step(p.y,h);
+  vec3 c=uAcc*in1*(.22+.65*pow(min(e,1.),5.)+.35*smoothstep(.2,.8,p.y));
+  float v=-.28-p.y;
+  if(v>0.)for(int i=0;i<4;i++){float n=float(i),x=(n-1.5)*.42*w+.16*sin(v*1.8-t*1.1+n)*v;float d=(p.x-x)/.05;c+=uAcc*.35*exp(-d*d)*exp(-v*.9);}
+  return c;
 }
 vec3 wall(vec2 uv,vec2 m,float s,float t){
-  vec2 o=uv;                                   // las estrellas siguen a la interfaz: su sitio lo da uFocus
-  vec2 c=uFocus.xy-m*.2;float H=uFocus.z,R=uSize;
-  vec2 A=c-vec2(H,0.),B=c+vec2(H,0.);
-  vec2 da=o-A,db=o-B;float la=length(da),lb=length(db);
-  vec3 oro=uTint,azul=uAcc;
-  float viva=mix(.30,1.,uMood);
-  // Fondo: dos nubes de galaxia, fría a un lado y cálida al otro, que se mezclan en medio.
-  float lado=smoothstep(-1.6,1.6,(o.x-c.x)/H);
-  vec2 g=rot(.35)*(uv-vec2(0.,s*.15)-m*.1);
-  vec2 w=vec2(fbm(g*2.+vec2(t*.014,0.)),fbm(g*2.+vec2(4.2,-t*.012)));
-  float polvo=smoothstep(.36,.86,fbm(rot(.8)*g*vec2(1.5,2.3)+w*2.6+vec2(-t*.018,0.)));
-  vec3 frio=vec3(.015,.075,.26),calido=vec3(.19,.055,.09);
-  vec3 col=uBase+mix(frio,calido,lado*.75)*polvo*(.75+.65*viva);
-  col+=mix(vec3(.02,.20,.36),vec3(.30,.12,.05),lado)*polvo*smoothstep(.52,.80,w.x)*.55;
-  vec2 se=uv-vec2(t*.0022,s*.08);float limpio=1.-.65*polvo;
-  col+=astros(se*26.-m*8.,.87,t)*.75*limpio+astros(rot(.7)*se*52.-m*14.,.90,t+9.)*.46*limpio;
-  // Discos de materia: giran en sentido contrario y caen hacia cada estrella.
-  float xa=max(la/R-1.,0.),xb=max(lb/R-1.,0.);
-  float ga=0.,gb=0.;                           // solo donde el disco se ve
-  if(xa>0.&&xa<6.)ga=giro(da,la,R,.22,t);
-  if(xb>0.&&xb<6.)gb=giro(db,lb,R,-.19,t+30.);
-  float ha=smoothstep(.36,.80,ga),hb=smoothstep(.36,.80,gb);
-  float da1=exp(-xa*.95)*smoothstep(.0,.25,xa),db1=exp(-xb*.95)*smoothstep(.0,.25,xb);
-  col+=mix(azul,vec3(.10,.75,.95),ga)*ha*ha*da1*1.25*viva;
-  col+=mix(vec3(.95,.24,.20),oro,gb)*hb*hb*db1*1.15*viva;
-  // Puente: dos cauces en ese, uno de ida y otro de vuelta. u va de 0 (azul) a 1 (dorada).
-  float u=(o.x-A.x)/(2.*H),uu=clamp(u,0.,1.),arco=sin(3.14159*uu);
-  float en=smoothstep(-.02,.10,u)*smoothstep(1.02,.90,u);
-  float ciclo=t/mix(11.,5.2,uMood),n=floor(ciclo),f=fract(ciclo);
-  for(int i=0;i<2;i++){
-    float k=float(i),sg=1.-2.*k;               // 0: el chat habla, 1: la IA contesta
-    float av=k<.5?uu:1.-uu;                    // avance en el sentido del cauce
-    float eje=sg*R*(.86*arco+.26*sin(uu*6.2832+t*.25)*arco)+R*.16*(noise(vec2(uu*4.-sg*t*.35,k*9.))-.5);
-    float y=o.y-c.y-eje,an=R*(.14+.26*arco);
-    if(en<=0.||abs(y)>3.*an)continue;
-    float hb1=noise(vec2(av*H/R*2.5-t*.9,y/R*6.+k*20.)),hb2=noise(vec2(av*H/R*6.8-t*1.7,y/R*15.+k*7.));
-    float hilo=smoothstep(.30,.85,.62*hb1+.38*hb2);
-    float cauce=exp(-y*y/(an*an));
-    // Del azul al dorado pasando por magenta, para que el cruce no se ensucie.
-    vec3 tono=mix(vec3(.08,.50,1.),vec3(.88,.22,.80),smoothstep(.05,.55,uu));tono=mix(tono,vec3(1.,.56,.16),smoothstep(.50,.95,uu));
-    col+=tono*cauce*(.14+1.05*hilo)*en*mix(.28,1.,uMood);
-    // El mensaje: un pulso que sale, cruza y deja estela. Primero uno, luego el otro contesta.
-    float pa=clamp((f-k*.5)*2.35,0.,1.3),dx=av-pa*1.05+.02,on=step(k*.5,f)*step(pa,1.25);
-    float cab=exp(-dx*dx*(dx>0.?340.:120.)*H*H/(R*R)),est=exp(min(dx,0.)*9.)*step(dx,0.);
-    float fino=exp(-y*y/(an*an*.10));
-    float ap=smoothstep(0.,.08,pa)*smoothstep(1.2,.95,pa);
-    col+=(mix(tono,uLit,.75)*cab*exp(-y*y/(an*an*.35))*1.7+tono*est*(.55*fino+.45*cauce*hilo))*on*ap*en*mix(.35,1.,uMood);
+  float viva=mix(.38,1.,uMood),R=uFocus.z;
+  float ritmo=t*mix(.17,.30,uMood),k=latido(ritmo);
+  // El agua: abismo turquesa con corrientes; más claro alrededor de ella.
+  vec2 g=uv-vec2(0.,s*.12)-m*.1;
+  vec2 w1=vec2(fbm(g*1.8+vec2(t*.020,0.)),fbm(g*1.8+vec2(5.2,-t*.016)));
+  float agua=smoothstep(.34,.84,fbm(g*vec2(1.4,2.2)+w1*2.4+vec2(-t*.022,t*.01)));
+  vec3 col=uBase+vec3(.004,.105,.165)*agua*(.75+.75*viva)+vec3(.075,.035,.24)*smoothstep(.46,.78,w1.x)*(.5+.6*agua);
+  col+=vec3(.0,.24,.21)*agua*agua*smoothstep(.48,.76,w1.y)*.85;
+  float limpio=1.-.55*agua;vec2 se=g+vec2(-t*.004,t*.003);
+  col+=astros(se*25.-m*8.,.87,t)*.70*limpio+astros(rot(.7)*se*50.-m*14.,.90,t+9.)*.42*limpio;
+  // Sistema de la medusa: +y hacia donde nada.
+  vec2 eje=vec2(cos(uSize+.06*sin(t*.31)),sin(uSize+.06*sin(t*.31)));
+  float avance=.10*latido(ritmo-.10)+.05*sin(t*.23);
+  vec2 d=(uv-uFocus.xy-vec2(0.,s*.9)+m*.35)/R-eje*avance;
+  vec2 p=vec2(dot(d,vec2(eje.y,-eje.x)),dot(d,eje));
+  // Hermanas al fondo, desenfocadas.
+  vec2 l1=(uv-uFocus.xy-vec2(-2.9,1.05)*R-vec2(.10*sin(t*.07),.05*sin(t*.11)))/(R*.30),l2=(uv-uFocus.xy-vec2(-4.6,.35)*R-vec2(.12*sin(t*.05+2.),.06*sin(t*.09)))/(R*.20);
+  if(dot(l1,l1)<16.)col+=lejana(rot(-.5)*l1,t+2.)*.62*viva;
+  if(dot(l2,l2)<16.)col+=lejana(rot(-.8)*l2,t+5.)*.46*viva;
+  float lr=length(p);
+  col+=uAcc*(.20*exp(-lr*1.15)+.05*exp(-lr*.4))*viva*(.8+.5*k);
+  float w=1.02-.20*k,h=.92+.16*k,labio=-.36+.045*cos(p.x*17.)*(1.-k*.5)+.10*p.x*p.x;
+  float v=labio-p.y;                           // cuánto cuelga por debajo del borde
+  // Brazos: cintas rizadas que salen del centro.
+  float hondo=max(-.10-p.y,0.);
+  if(hondo>0.&&hondo<4.6&&abs(p.x)<2.2){
+    for(int i=0;i<4;i++){
+      float n=float(i),fz=n-1.5;
+      float onda=sin(hondo*1.9-t*1.25+n*1.7)*.15+sin(hondo*4.1-t*1.9+n*2.9)*.05;
+      float x=fz*(.15+.05*hondo)+onda*min(hondo,2.2);
+      float riza=noise(vec2(hondo*5.5-t*.75,n*7.+p.x*2.)),an=(.050+.20*riza)*(1.-hondo/5.2)*smoothstep(0.,.5,hondo+.15);
+      float q=abs(p.x-x)/max(an,.004);
+      float cinta=smoothstep(1.15,.75,q),canto=exp(-pow((q-.92)*4.5,2.));
+      float cae=exp(-hondo*.50);
+      col=mix(col,col*.55,cinta*.5*cae);
+      col+=mix(vec3(1.,.40,.30),vec3(.42,.34,1.),smoothstep(.3,3.2,hondo))*(cinta*(.16+.44*riza)+canto*.50)*cae*viva;
+    }
   }
-  // Cada estrella se aviva al recibir el mensaje de la otra.
-  float ra=exp(-pow((f-.0)*6.,2.))+exp(-pow((f-.96)*7.,2.)),rb=exp(-pow((f-.46)*6.,2.));
-  float ondA=la/R-1.-fract(f+.04)*4.5,ondB=lb/R-1.-fract(f-.44+1.)*4.5;
-  col+=azul*exp(-ondA*ondA*14.)*exp(-xa*.8)*.30*uMood*(1.-smoothstep(.6,1.,fract(f+.04)));
-  col+=oro*exp(-ondB*ondB*14.)*exp(-xb*.8)*.26*uMood*(1.-smoothstep(.6,1.,fract(f-.44+1.)));
-  float ma=smoothstep(1.02,.98,la/R),mb=smoothstep(1.02,.98,lb/R);
-  col*=(1.-.96*ma)*(1.-.96*mb);
-  col+=estrella(da,R,vec3(.16,.50,1.),viva*(.80+.32*ra*uMood),t);
-  col+=estrella(db,R,vec3(1.,.50,.17),viva*(.76+.32*rb*uMood),t+20.);
-  return col/(1.+.78*dot(col,vec3(.3,.5,.2)));
+  // Hilos largos: por ellos viajan los mensajes.
+  if(v>-.12&&v<7.&&abs(p.x)<3.){
+    float vv=max(v,0.);
+    for(int i=0;i<9;i++){
+      float n=float(i),fz=(n-4.)/4.,hh=hash(vec2(n,4.));
+      float lar=4.2+2.6*hh;
+      if(vv>lar)continue;
+      float fuera=1.-.30*k*exp(-vv*.8);
+      float x=fz*.90*w*fuera*(1.+.10*vv)+min(vv,3.)*(.11*sin(vv*1.35-t*(.95+.3*hh)+n*2.1)+.045*sin(vv*3.1-t*1.7+n));
+      float a=abs(p.x-x),fin=1.-vv/lar;
+      float hilo=exp(-a*a/(.00022+.0002*fin))*.62+exp(-a*16.)*.085;
+      col+=mix(uAcc,vec3(.16,.42,1.),smoothstep(.0,3.6,vv))*hilo*fin*smoothstep(-.12,.02,v)*viva*(.7+.5*hh);
+      // Oye (azul, sube) y contesta (dorado, baja).
+      float baja=step(.5,fract(n*.5+.25)),f=fract(t*mix(.05,.13,uMood)+hh*3.7);
+      float pos=(baja>.5?f:1.-f)*lar*1.05,dv=vv-pos;
+      float cola=baja>.5?-dv:dv;
+      float luz=exp(-dv*dv*90.)*exp(-a*a*320.)*1.5+exp(-max(cola,0.)*2.6)*step(0.,cola)*exp(-a*a*1500.)*.85;
+      vec3 tono=baja>.5?uTint:vec3(.30,.66,1.);
+      col+=mix(tono,uLit,.30*exp(-dv*dv*200.))*luz*smoothstep(0.,.10,f)*smoothstep(1.,.88,f)*mix(.15,1.,uMood);
+    }
+  }
+  // Campana.
+  if(p.y>-.62&&p.y<1.25&&abs(p.x)<1.25){
+    float W=max(ancho(p.y,w,h,k),.001),e=abs(p.x)/W,px=.014;
+    float cuerpo=smoothstep(1.+px/max(W,.12),1.-px/max(W,.12),e)*smoothstep(-.02,.012,p.y-labio)*step(p.y,h);
+    float th=asin(clamp(p.x/W,-1.,1.)),alto=clamp((p.y+.36)/(h+.36),0.,1.);
+    float grosor=pow(min(e,1.),4.);
+    // Costillas que nacen en la punta y puntos de luz sobre ellas.
+    float co=abs(sin(th*7.)),cost=exp(-co*co*16.)*smoothstep(.98,.55,alto)*(1.-.5*grosor);
+    float ptos=exp(-pow(abs(fract(alto*9.-t*.22)-.5)*5.,2.))*cost;
+    float piel=noise(vec2(th*5.,alto*7.-t*.12))*.6+.4*noise(vec2(th*15.,alto*19.+t*.1));
+    vec3 cu=mix(vec3(.03,.24,.62),uAcc,.35+.65*alto)*(.15+.18*piel+.72*grosor+.26*cost);
+    cu+=mix(uAcc,uLit,.55)*(.46*ptos+.55*pow(grosor,2.6)+.26*smoothstep(.72,1.,alto));
+    cu+=vec3(.30,.20,.85)*smoothstep(.5,.0,alto)*.30*(.5+piel);
+    // Borde de encaje.
+    float bo=p.y-labio;cu+=mix(uAcc,uLit,.6)*(exp(-bo*26.)*.75+exp(-pow((bo-.10)*22.,2.))*.22);
+    // El cerebro: pliegues dorados que se encienden al pensar.
+    vec2 b=vec2(p.x/(.50*w),(p.y-.24-.05*k)/(.36+.04*k));float rb=length(b)+.10*(noise(b*3.+3.)-.5);
+    float pl=noise(b*2.2+vec2(t*.05,1.));
+    vec2 bm=vec2(abs(b.x)*1.05+.06*b.x,b.y);float n1=noise(b*2.1+vec2(3.,t*.04));
+    float an1=atan(bm.y+.15,bm.x+.10),su=sin(length(bm+vec2(.10,.15))*15.+2.4*sin(an1*4.+n1*5.)+pl*3.);
+    float surco=smoothstep(-.95,.35,su);
+    float masa=smoothstep(1.02,.86,rb);
+    float raya=exp(-b.x*b.x*170.)*.75;         // los dos hemisferios
+    float piensa=.62+.38*noise(b*1.7+vec2(-t*.55,t*.35))+.45*k;
+    vec3 ce=mix(vec3(.86,.34,.20),uTint,surco)*(.50+.52*surco)*(1.-raya)*piensa*(1.-.55*rb*rb);
+    ce+=uLit*.16*surco*exp(-dot(b-vec2(-.25,.45),b-vec2(-.25,.45))*5.);
+    cu=mix(cu,ce*mix(.35,1.05,uMood)+cu*.28,masa);
+    cu+=uTint*.34*exp(-max(rb-.9,0.)*4.2)*(1.-masa)*mix(.2,1.,uMood)*(.7+.6*k);
+    // Brillo húmedo arriba, del lado de la luz.
+    vec2 br=rot(.5)*(p-vec2(-.42,.52));cu+=uLit*.20*exp(-br.x*br.x*18.-br.y*br.y*150.);
+    col=mix(col,col*.14+cu*viva,cuerpo);
+  }
+  // Plancton que pasa por delante.
+  col+=astros((g+vec2(t*.016,-t*.022))*9.-m*30.,.90,t)*.34*vec3(.5,1.,.95)*viva;
+  return col/(1.+.70*dot(col,vec3(.3,.5,.2)));
 }`;
 
-// Las dos estrellas salen detrás de los huecos de la portada que se esté viendo.
-function stars() {
-  const [a, b] = [...document.querySelectorAll(".view:not(.hidden) .star")].map((el) => el.getBoundingClientRect());
-  if (!b?.width) return [0.1, 0.02, 0.52, 0.12];  // sin portada, grandes y detrás de los paneles
-  const h = innerHeight, at = (r) => [r.left + r.width / 2, r.top + r.height / 2];
-  const [ax, ay] = at(a), [bx] = at(b);
-  return [((ax + bx) / 2 - innerWidth / 2) / h, (h / 2 - ay) / h, (bx - ax) / 2 / h, a.width / 2 / h];
+// Nada en el hueco que le deja la portada que se esté viendo, con los hilos hacia la cuenta.
+function bell() {
+  const w = innerWidth, h = innerHeight, narrow = w < 760;
+  const r = document.querySelector(".view:not(.hidden) .bell")?.getBoundingClientRect();
+  if (!r?.width) return [w / h / 2 - (narrow ? 0.12 : 0.34), 0.1, narrow ? 0.13 : 0.24, 0.8];  // sin portada, detrás de los paneles
+  return [(r.left + r.width / 2 - w / 2) / h, (h / 2 - r.top - r.height / 2) / h, r.width / 2 / h, narrow ? 0.85 : 0.42];
 }
 
-const wall = startWall(document.getElementById("fondo"), BINARIA, {
-  fps: 24, scale: 0.75, focus: stars,
-  colors: { base: "#03060f", acc: "#2f6bff", tint: "#ffb14a", lit: "#e2f3ff" },
+const wall = startWall(document.getElementById("fondo"), MEDUSA, {
+  fps: 30, scale: 0.8, focus: bell,
+  colors: { base: "#020a10", acc: "#18b9c4", tint: "#ffae4d", lit: "#dcfff6" },
   mood: () => (document.documentElement.dataset.activa === "1" ? 1 : 0),
 });
 // En el tema claro el fondo es liso: no gasta nada.

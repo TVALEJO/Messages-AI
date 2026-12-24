@@ -1,24 +1,24 @@
-/* Messages AI: azul y dorado sobre negro, oscuro por defecto y tema claro.
-   Un color, un significado: hielo = elegido, azul = acción y el chat, dorado = la IA y lo que dice. */
+/* Messages AI: turquesa y dorado sobre un mar negro, oscuro por defecto y tema claro.
+   Un color, un significado: espuma = elegido, turquesa = acción, azul = lo que se oye, dorado = la IA y lo que dice. */
 @font-face { font-family: Geist; src: url(fonts/geist-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url(fonts/geist-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 :root, [data-theme="dark"] {
-  --bg: #05070d; --surface: rgba(6,10,20,.84); --surface-2: #151d33;
-  --line: #1c2438; --line-2: #2c3753;
-  --text: #edf1fb; --text-2: #9aa5bf;
-  --accent: #3a59e8; --accent-hover: #4868f5; --accent-text: #9dbbff; --accent-soft: rgba(72,104,245,.17); --accent-line: rgba(98,130,255,.55);
-  --picked: #dbe6fd; --on-picked: #0b1224; --tile: #2f55d8; --gold: #b86a14; --said: #7d4a12; --said-text: #fff3e0; --heard: #14305f; --heard-text: #dbe9ff;
+  --bg: #030b11; --surface: rgba(4,14,21,.86); --surface-2: #10242e;
+  --line: #15303a; --line-2: #25464f;
+  --text: #eaf6f6; --text-2: #95adb4;
+  --accent: #0c7d86; --accent-hover: #0f8b95; --accent-text: #6fe0e2; --accent-soft: rgba(24,185,196,.15); --accent-line: rgba(45,196,205,.50);
+  --picked: #d3f5ef; --on-picked: #05201f; --tile: #0d7f89; --gold: #b86a14; --said: #7d4a12; --said-text: #fff3e0; --heard: #14305f; --heard-text: #dbe9ff;
   --ok: #45cf95; --warn: #eeb94e; --danger: #f0686d; --info: #8fb3c9;
   --shadow: 0 14px 34px -16px rgba(0,0,0,.8);
-  --input: #080d1a; --plate: rgba(3,6,15,.78);
+  --input: #06131b; --plate: rgba(2,10,16,.74);
   color-scheme: dark;
 }
 [data-theme="light"] {
-  --bg: #e9eef8; --surface: #ffffff; --surface-2: #eef3fc;
-  --line: #d9e1f0; --line-2: #bfcbe2;
+  --bg: #e6f1f1; --surface: #ffffff; --surface-2: #ebf5f5;
+  --line: #d2e3e4; --line-2: #b2cdcf;
   --text: #0e1526; --text-2: #5a6780;
-  --accent: #2c4bd6; --accent-hover: #3a59e8; --accent-text: #2743c4; --accent-soft: rgba(44,75,214,.10); --accent-line: rgba(44,75,214,.42);
-  --picked: #16203a; --on-picked: #ffffff; --tile: #2c4bd6; --gold: #a85c0c; --said: #ffe3bd; --said-text: #3d2204; --heard: #dbe6ff; --heard-text: #10244d;
+  --accent: #08727b; --accent-hover: #0c7d86; --accent-text: #07646c; --accent-soft: rgba(8,114,123,.10); --accent-line: rgba(8,114,123,.42);
+  --picked: #0c2a30; --on-picked: #ffffff; --tile: #08727b; --gold: #a85c0c; --said: #ffe3bd; --said-text: #3d2204; --heard: #dbe6ff; --heard-text: #10244d;
   --ok: #17814f; --warn: #8f6106; --danger: #c22f35; --info: #3f6a80;
   --shadow: 0 14px 34px -18px rgba(20,40,90,.35);
   --input: #f8fafe;
@@ -35,7 +35,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 #fondo { position: fixed; inset: 0 0 auto; width: 100%; height: 100vh; height: 100lvh; z-index: -1; pointer-events: none; }
-#fondo[data-fallback] { background: linear-gradient(160deg, #0c2148, #03060f 55%, #2b1609); }
+#fondo[data-fallback] { background: linear-gradient(200deg, #0b4a55, #020a10 60%, #171040); }
 [data-theme="light"] #fondo { display: none; }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 html, body { margin: 0; height: 100%; }
@@ -147,38 +147,38 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 #view-settings .card { break-inside: avoid; margin-bottom: 16px; }
 .col { display: flex; flex-direction: column; gap: 16px; }
 
-/* portada: abierta al fondo. La cuenta va dentro de la estrella azul y la IA, en la dorada */
+/* portada: abierta al fondo. La medusa nada en .bell y sus hilos llegan hasta la cuenta */
 .cover {
-  --star: 148px;
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; justify-items: center;
-  gap: 18px 12px; padding: 34px 0 14px;
+  --bell: 224px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 24px;
+  min-height: 350px; padding: 0 26px 16px 4px;
 }
-.star { display: grid; place-items: center; width: var(--star); height: var(--star); border-radius: 50%; background: none; color: #eaf3ff; font: 700 50px var(--font); text-transform: uppercase; }
-.star svg { width: 40%; height: 40%; stroke-width: 1.5; }
-.star.chat { grid-area: 1 / 1; }
-.star.ai { grid-area: 1 / 3; color: #ffedd2; }
-[data-theme="light"] .star.chat { background: var(--tile); }
-[data-theme="light"] .star.ai { background: var(--gold); }
-.who, .brain { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.who { grid-area: 2 / 1; }
-.brain { grid-area: 2 / 3; }
-.cover .controls { grid-area: 2 / 2; }
-.username, .brain-name { max-width: 100%; padding: 3px 13px 5px; border-radius: 12px; font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.025em; overflow-wrap: anywhere; text-align: center; }
+.bell { grid-area: 1 / 2; align-self: start; display: grid; place-items: center; width: var(--bell); height: var(--bell); margin-top: 6px; }
+.bell svg { display: none; width: 40%; height: 40%; color: #fff; stroke-width: 1.5; }
+[data-theme="light"] .bell { --bell: 104px; align-self: end; justify-self: center; border-radius: 30px; background: var(--gold); }
+[data-theme="light"] .cover { min-height: 0; }
+[data-theme="light"] .bell svg { display: block; }
+.face { width: 76px; height: 76px; border-radius: 50%; font-size: 30px; }
+[data-theme="dark"] .face { box-shadow: 0 0 0 4px var(--plate); }
+.who { grid-area: 1 / 1 / 3 / 2; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; min-width: 0; }
+.brain { grid-area: 2 / 2; align-self: end; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; max-width: 230px; }
+.cover .controls { grid-area: 3 / 1 / 4 / 3; justify-content: flex-start; margin-top: 14px; }
+.username, .brain-name { max-width: 100%; padding: 3px 13px 5px; border-radius: 12px; font-weight: 700; line-height: 1.2; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.username { font-size: 30px; }
+.brain-name { font-size: 20px; text-align: center; }
 .brain-model { max-width: 100%; padding: 4px 11px; border-radius: 9px; color: var(--text-2); overflow-wrap: anywhere; text-align: center; }
 [data-theme="dark"] :is(.username, .brain-name, .brain-model, .hello-text) { background: var(--plate); }
 .brain-model:empty { display: none; }
-.cover .who-line { justify-content: center; }
 .who-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cover .chip { height: 26px; }
 [data-theme="dark"] .cover .chip:not(.live.on) { background: var(--bg); }
 .cover .btn { height: 42px; }
 .cover .btn:disabled { opacity: 1; color: var(--text-2); background: var(--surface-2); border-color: var(--line-2); }
-.hello { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.hello-text { grid-area: 2 / 1 / 3 / 4; max-width: 560px; padding: 10px 20px 14px; border-radius: 16px; text-align: center; }
-.hello-text h2 { margin-bottom: 4px; font-size: 26px; font-weight: 700; }
-/* con la portada delante, el modelo ya se lee en su estrella */
+.hello-text { grid-area: 1 / 1 / 3 / 2; max-width: 520px; padding: 12px 20px 16px; border-radius: 16px; }
+.hello-text h2 { margin-bottom: 4px; font-size: 30px; font-weight: 700; }
+/* con la portada delante, el modelo ya se lee bajo la medusa */
 .main:has(.acc-view:not(.hidden)) #aiChip:not(.warn) { display: none; }
-.label-input { max-width: 240px; text-align: center; padding: 7px 12px !important; font-size: 13px; }
+.label-input { max-width: 240px; padding: 7px 12px !important; font-size: 13px; }
 .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
 /* botones (píldora) */
@@ -376,12 +376,14 @@ label.switch { flex-direction: row; align-items: center; gap: 10px; cursor: poin
   .main { padding: 12px 0 calc(40px + env(safe-area-inset-bottom)); }
   .card { padding: 16px; }
   .top { margin-bottom: 10px; }
-  .cover { --star: 104px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 8px; padding: 30px 0 6px; }
-  .star { font-size: 36px; }
-  .star.ai, .brain { grid-column: 2; }
-  .username, .brain-name { font-size: 19px; }
-  .cover .controls { grid-area: 3 / 1 / 4 / 3; }
-  .hello-text { grid-area: 2 / 1 / 3 / 3; }
+  .cover { --bell: 132px; column-gap: 8px; min-height: 270px; padding: 4px 10px 6px 0; }
+  .bell { margin-top: 14px; }
+  .face { width: 60px; height: 60px; font-size: 24px; }
+  .username { font-size: 22px; }
+  .brain { max-width: 140px; }
+  .brain-name { font-size: 17px; }
+  .hello { min-height: 330px; }
+  .hello-text { grid-area: 2 / 1 / 3 / 3; align-self: end; }
   .top-right { min-width: 0; }
   #viewTitle { white-space: nowrap; }
   .top-right #aiChip:not(.warn) { display: none; }
