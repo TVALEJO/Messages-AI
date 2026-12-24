@@ -333,6 +333,9 @@ function renderAccount(a, rec, data) {
   if (rec.cfgKey !== cfgKey && !rec.dirty) { fillForm($("form.cfg", v), a.config); rec.cfgKey = cfgKey; }
   for (const av of [$(".avatar", v), $(".avatar", nav)]) av.textContent = initial(acc.username);
   $(".username", v).textContent = acc.username;
+  const ready = data.setup.ai_ready;  // la otra estrella: la IA que contesta
+  $(".brain-name", v).textContent = ready ? data.provider : "IA sin configurar";
+  $(".brain-model", v).textContent = ready ? data.model : "";
   $(".acc-name", nav).textContent = acc.username;
   const st = !a.logged_in ? "loggedout" : a.state;
   $(".acc-sub", nav).textContent = !a.logged_in ? "Sesión cerrada" : (acc.label || STATE_TXT[a.state] || a.state);
