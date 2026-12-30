@@ -167,6 +167,7 @@ Cómo funciona:
 - **Las cuentas comentan en un solo sitio a la vez**, la web o el PC. Se cambia con un botón desde cualquiera de los dos. Así no se duplican mensajes ni chocan los permisos de Kick, que cambian al renovarse.
 - Los cambios de configuración viajan en los dos sentidos cada pocos segundos. El **cajón de claves** no se sincroniza (la web tiene el suyo, cifrado en su disco), y el historial de mensajes tampoco se copia.
 - Las cuentas del mismo canal comparten la captura, y en Railway se abre un canal a la vez: así cabe en poca memoria.
+- **Entrar con otra cuenta de Kick**: actívala en **Ajustes → Quién puede entrar** desde la cuenta de `WEB_OWNER`. Si no sale en la lista, intenta entrar con ella una vez y aparecerá.
 - Las cuentas activas siguen solas si el servidor se reinicia.
 - **Añadir cuenta** en la web crea un enlace de un solo uso (30 min) para abrirlo en otro navegador o enviarlo a otra persona. Su permiso queda guardado en tu servidor.
 - Para actualizar, ejecuta otra vez `sudo bash instalar.sh`; en Railway, abre el servicio, pulsa la lupa de arriba y elige **Deploy latest commit**. Los datos se conservan. La web avisa cuando hay una versión nueva.
@@ -375,7 +376,7 @@ Recomendaciones: **pide permiso al streamer** o usa la herramienta en canales do
 
 ## Seguridad
 
-- Versión web: solo entra el usuario de Kick de `WEB_OWNER`, fijado por su id la primera vez. Sesión en cookie `HttpOnly`, `Secure` y `SameSite`; en disco solo se guarda su huella. Cada PC se vincula con PKCE, y puedes quitarle el acceso desde la web.
+- Versión web: entran el usuario de Kick de `WEB_OWNER`, fijado por su id la primera vez, y las cuentas que él active en **Ajustes → Quién puede entrar**. Quien entra puede ver y cambiar todo; al quitarle el acceso se cierran sus sesiones y se desvinculan sus PC. Sesión en cookie `HttpOnly`, `Secure` y `SameSite`; en disco solo se guarda su huella. Cada PC se vincula con PKCE, y puedes quitarle el acceso desde la web.
 - En el PC, el servidor escucha solo en `127.0.0.1`. Rechaza cualquier `Host` que no sea localhost (anti DNS-rebinding). Las peticiones de escritura exigen la cabecera `X-KC` y un `Origin` local (anti-CSRF desde otras webs).
 - Los tokens se guardan cifrados con Fernet en `data/kickcomment.db`. Los logs ocultan `Bearer …`, `access_token=` y similares.
 - Login: PKCE S256 con `state` de un solo uso que caduca en 10 minutos. Al borrar una cuenta desde la UI se revoca su token en Kick.

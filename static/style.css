@@ -431,3 +431,9 @@ label.switch { flex-direction: row; align-items: center; gap: 10px; cursor: poin
 .dev-list { display: flex; flex-direction: column; gap: 8px; }
 .invite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 .invite .val { flex: 1 1 100%; overflow-wrap: anywhere; user-select: all; }
+
+/* Quién puede entrar en la web */
+.access-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; cursor: pointer; }
+.access-row + .access-row { border-top: 1px solid var(--line); }
+.access-row b { display: block; font-weight: 600; overflow-wrap: anywhere; } .access-row small { color: var(--text-2); }
+.access-row .switch { position: relative; flex: none; display: flex; }

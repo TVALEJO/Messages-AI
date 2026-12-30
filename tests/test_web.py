@@ -18,6 +18,7 @@ from app.db import Database
 from app.main import create_app
 from app.models import SessionConfig
 from app.pipeline.session_runner import SessionRunner
+from app.web import challenge_of
 
 URL = "https://web.test"
 H = {"X-KC": "1"}
@@ -121,6 +122,50 @@ def test_solo_entra_el_dueno(tmp_path):
         # otro usuario con el mismo nombre (cuenta renombrada) no entra
         user[:] = [8, "TVALEJ0"]
         assert kick_login(c)[1].status_code == 403
+
+
+def test_el_dueno_deja_entrar_a_otra_cuenta(tmp_path):
+    s = make(tmp_path, "web", public_url=URL, web_owner="yo")
+    add_account(s, 50, "conectada")
+    user = [7, "yo"]
+    with kick(user), web_client(s) as c:
+        app = c.app
+        amigo = TestClient(app, base_url=URL)   # otro navegador, mismo servidor
+        kick_login(c)
+        user[:] = [8, "otra"]
+        _, r = kick_login(amigo)
+        assert r.status_code == 403 and "necesita permiso" in r.text
+        assert c.get("/api/status").json()["web"]["access"] == [
+            {"id": 8, "name": "otra", "on": False, "asked": True},
+            {"id": 50, "name": "conectada", "on": False, "asked": False}]
+        # sin permiso no se lo puede dar a sí misma, y no se aceptan cuentas que Kick no ha identificado
+        assert amigo.put("/api/web/access/8", headers=H, json={"on": True}).status_code == 401
+        assert c.put("/api/web/access/999", headers=H, json={"on": True}).status_code == 404
+        assert c.put("/api/web/access/8", headers=H, json={"on": True}).status_code == 200
+
+        _, r = kick_login(amigo)
+        assert r.headers["location"] == "/"
+        st = amigo.get("/api/status")
+        assert st.status_code == 200 and st.json()["web"]["access"] is None
+        assert amigo.put("/api/web/access/50", headers=H, json={"on": True}).status_code == 403
+        user[:] = [9, "otra"]                          # mismo nombre, otra persona
+        assert kick_login(TestClient(app, base_url=URL))[1].status_code == 403
+
+        # «salir en todos» de una invitada no echa al dueño
+        assert amigo.post("/api/web/logout?everywhere=true", headers=H).status_code == 200
+        assert amigo.get("/api/status").status_code == 401 and c.get("/api/status").status_code == 200
+
+        # al quitarle el acceso caen su sesión y el PC que vinculó
+        user[:] = [8, "otra"]
+        kick_login(amigo)
+        ver = "v" * 50
+        code = amigo.post("/api/link/approve", headers=H, json={"challenge": challenge_of(ver), "name": "PC"}).json()["code"]
+        tok = c.post("/api/sync/token", headers=H, json={"code": code, "verifier": ver, "kick_client_id": "cid"}).json()["token"]
+        auth = {"Authorization": f"Bearer {tok}"}
+        assert c.get("/api/sync", headers=auth).status_code == 200
+        assert c.put("/api/web/access/8", headers=H, json={"on": False}).status_code == 200
+        assert amigo.get("/api/status").status_code == 401 and c.get("/api/sync", headers=auth).status_code == 401
+        assert kick_login(amigo)[1].status_code == 403
 
 
 def test_la_respuesta_de_kick_solo_vale_en_su_navegador(tmp_path):
