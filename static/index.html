@@ -14,6 +14,7 @@
 <!-- Iconos propios: glifos de línea en cuadrícula de 24 px, trazo 1,8, puntas redondeadas, sin relleno -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M6.500 5h11A2.500 2.500 0 0 1 20 7.500v6a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V16h-1A2.500 2.500 0 0 1 4 13.500v-6A2.500 2.500 0 0 1 6.500 5Z"/><path d="M8.500 10.500h7"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.2-3.3 3.8-5 7-5s5.8 1.7 7 5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9Z"/><path d="M18.5 16v4M16.5 18h4"/></symbol>
@@ -48,10 +49,11 @@
   </defs>
 </svg>
 
+<canvas id="fondo" aria-hidden="true"></canvas>
 <div class="app">
   <aside class="side">
     <div class="brand">
-      <img class="app-logo t40" src="/static/logo.png?v=__V__" alt="">
+      <img class="app-logo t52" src="/static/logo.png?v=__V__" alt="">
       <div class="brand-text">
         <span class="brand-name">Messages AI</span>
         <button class="chip version mono" id="verChip" title="Novedades y actualizaciones">v__V__</button>
@@ -66,7 +68,7 @@
       </button>
 
       <div class="nav-label">Configuración</div>
-      <button class="nav-item" data-view="ai"><span class="tile t26"><svg><use href="#i-spark"/></svg></span><span class="nav-text">APIs de IA</span><span class="nav-dot warn hidden" id="aiDot"></span></button>
+      <button class="nav-item" data-view="ai"><span class="tile t26 gold"><svg><use href="#i-spark"/></svg></span><span class="nav-text">APIs de IA</span><span class="nav-dot warn hidden" id="aiDot"></span></button>
       <button class="nav-item" data-view="sync"><span class="tile t26"><svg><use href="#i-cloud"/></svg></span><span class="nav-text">Sincronización</span></button>
       <button class="nav-item" data-view="settings"><span class="tile t26"><svg><use href="#i-sliders"/></svg></span><span class="nav-text">Ajustes</span><span class="nav-dot accent hidden" id="updDot"></span></button>
     </nav>
@@ -96,27 +98,27 @@
 
     <!-- Inicio -->
     <section class="view" id="view-welcome">
-      <div class="card hero">
-        <img class="app-logo t52" src="/static/logo.png?v=__V__" alt="">
-        <div>
-          <h2>Bienvenido a Messages AI</h2>
-          <p class="muted">Comentarios con IA en el chat de Kick, según lo que pasa en el directo. Tres pasos y listo.</p>
+      <div class="cover hello">
+        <span class="bell" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
+        <div class="hello-text">
+          <h2>Una IA viva en tu chat</h2>
+          <p>Comentarios con IA en el chat de Kick, según lo que pasa en el directo. Tres pasos y listo.</p>
         </div>
       </div>
       <p id="kickWarn" class="banner danger hidden"><svg class="ic"><use href="#i-alert"/></svg><span>Esta copia no trae la conexión con Kick integrada. Descarga MessagesAI.exe desde la página de Releases de GitHub.</span></p>
       <ol class="steps">
         <li class="card step" id="stepKick">
-          <span class="tile t40"><svg><use href="#i-user"/></svg></span>
+          <span class="tile t32"><svg><use href="#i-user"/></svg></span>
           <div class="step-body"><h3>Conecta tu cuenta de Kick</h3><p class="muted">Te lleva a Kick, inicias sesión y vuelves solo.</p></div>
           <a class="btn kick" id="kickConnect" href="/login" target="_blank" rel="noopener"><svg class="ic logo"><use href="#i-kick"/></svg>Conectar con Kick</a>
         </li>
         <li class="card step" id="stepAI">
-          <span class="tile t40"><svg><use href="#i-spark"/></svg></span>
+          <span class="tile t32 gold"><svg><use href="#i-spark"/></svg></span>
           <div class="step-body"><h3>Pega tu API key</h3><p class="muted">Detecto el proveedor y elijo el modelo. Puedes añadir varias.</p></div>
           <button class="btn primary" data-go="ai">Elegir IA</button>
         </li>
         <li class="card step hidden" id="stepSync">
-          <span class="tile t40"><svg><use href="#i-cloud"/></svg></span>
+          <span class="tile t32"><svg><use href="#i-cloud"/></svg></span>
           <div class="step-body"><h3>¿Vienes de otro PC?</h3><p class="muted">Entra con Google y recupera cuentas, ajustes y API keys.</p></div>
           <a class="btn" href="/google/login" target="_blank" rel="noopener">Entrar con Google</a>
         </li>
@@ -126,11 +128,11 @@
     <!-- Conectar una cuenta desde la web (en el PC se abre una ventana privada) -->
     <section class="view hidden" id="view-connect">
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-user"/></svg></span><div><h2>La cuenta abierta en este navegador</h2><p class="muted">Conecta la cuenta de Kick con la que tienes la sesión iniciada aquí.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-user"/></svg></span><div><h2>La cuenta abierta en este navegador</h2><p class="muted">Conecta la cuenta de Kick con la que tienes la sesión iniciada aquí.</p></div></div>
         <a class="btn kick" href="/login"><svg class="ic logo"><use href="#i-kick"/></svg>Conectar con Kick</a>
       </div>
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-link"/></svg></span><div><h2>Otra cuenta o la de un amigo</h2><p class="muted">Crea un enlace y ábrelo en otro navegador, en una ventana privada o envíaselo. Vale 30 minutos y para una sola cuenta.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-link"/></svg></span><div><h2>Otra cuenta o la de un amigo</h2><p class="muted">Crea un enlace y ábrelo en otro navegador, en una ventana privada o envíaselo. Vale 30 minutos y para una sola cuenta.</p></div></div>
         <div class="row wrap"><button class="btn primary" id="inviteBtn"><svg class="ic"><use href="#i-link"/></svg>Crear enlace</button></div>
         <div class="invite hidden" id="inviteBox"><span class="val mono"></span><button class="btn small" id="inviteCopy"><svg class="ic"><use href="#i-copy"/></svg>Copiar</button><button class="btn small" id="inviteShare"><svg class="ic"><use href="#i-link"/></svg>Compartir</button></div>
       </div>
@@ -142,7 +144,7 @@
     <!-- Inteligencia artificial -->
     <section class="view hidden" id="view-ai">
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-plus"/></svg></span><div><h2>Añadir API</h2><p class="muted">Pega la key: detecto el proveedor, elijo el modelo y la añado al pool.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-plus"/></svg></span><div><h2>Añadir API</h2><p class="muted">Pega la key: detecto el proveedor, elijo el modelo y la añado al pool.</p></div></div>
         <form id="poolAdd" class="form">
           <label class="wide">API key
             <span class="input-row"><input name="api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu key de Claude, OpenAI, Gemini, Groq, OpenRouter...">
@@ -156,7 +158,7 @@
       </div>
 
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-key"/></svg></span><div><h2>Pool de APIs</h2><p class="muted" id="poolSummary"></p></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-key"/></svg></span><div><h2>Pool de APIs</h2><p class="muted" id="poolSummary"></p></div>
           <label class="switch top-switch"><input type="checkbox" id="poolAuto"><span class="track"></span>Pool automático</label>
         </div>
         <p class="muted small pool-help" id="poolHelp"></p>
@@ -164,7 +166,7 @@
       </div>
 
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-wave"/></svg></span><div><h2>Audio del directo</h2><p class="muted">En automático usa tu key de Groq, Gemini u OpenAI si hay una en el pool; si no, Whisper local.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-wave"/></svg></span><div><h2>Audio del directo</h2><p class="muted">En automático usa tu key de Groq, Gemini u OpenAI si hay una en el pool; si no, Whisper local.</p></div></div>
         <form id="audioForm" class="form">
           <label>Transcripción<select name="transcriber"></select></label>
           <label class="tkey hidden">API key de transcripción<input name="transcribe_api_key" type="password" autocomplete="off" placeholder="Vacío: la del pool del mismo proveedor"></label>
@@ -176,11 +178,11 @@
     <!-- Sincronización -->
     <section class="view hidden" id="view-sync">
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-cloud"/></svg></span><div><h2 id="webTitle">Tu web</h2><p class="muted" id="webIntro"></p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-cloud"/></svg></span><div><h2 id="webTitle">Tu web</h2><p class="muted" id="webIntro"></p></div></div>
         <div id="webBody"></div>
       </div>
       <div class="card" id="googleCard">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-cloud"/></svg></span><div><h2>Sincronización con Google</h2><p class="muted">Cuentas, ajustes y API keys en cualquier PC con tu cuenta de Google.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-cloud"/></svg></span><div><h2>Sincronización con Google</h2><p class="muted">Cuentas, ajustes y API keys en cualquier PC con tu cuenta de Google.</p></div></div>
         <div id="syncBody"></div>
       </div>
     </section>
@@ -188,7 +190,7 @@
     <!-- Ajustes -->
     <section class="view hidden" id="view-settings">
       <div class="card pc-only">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-download"/></svg></span><div><h2>Actualizaciones</h2><p class="muted" id="updSummary"></p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-download"/></svg></span><div><h2>Actualizaciones</h2><p class="muted" id="updSummary"></p></div></div>
         <div class="form">
           <div class="wide">
             <span class="field-label">Modo</span>
@@ -214,7 +216,7 @@
         </div>
       </div>
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-sun"/></svg></span><div><h2>Apariencia</h2><p class="muted">Tema oscuro, claro o el del sistema.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-sun"/></svg></span><div><h2>Apariencia</h2><p class="muted">Tema oscuro, claro o el del sistema.</p></div></div>
         <div class="segmented" id="themeSeg">
           <button type="button" data-theme="dark">Oscuro</button>
           <button type="button" data-theme="light">Claro</button>
@@ -222,7 +224,7 @@
         </div>
       </div>
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-alert"/></svg></span><div><h2>Avisos por Discord</h2><p class="muted">Te escribe si una cuenta se desconecta, si Kick la rechaza, si se acaba el presupuesto o si la IA falla.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-alert"/></svg></span><div><h2>Avisos por Discord</h2><p class="muted">Te escribe si una cuenta se desconecta, si Kick la rechaza, si se acaba el presupuesto o si la IA falla.</p></div></div>
         <form id="notifyForm" class="form" autocomplete="off">
           <label class="wide">Cómo te aviso<select name="kind"><option value="channel">Tu bot, en un canal</option><option value="dm">Tu bot, por mensaje privado</option><option value="webhook">Un webhook de canal, sin bot</option></select></label>
           <label class="wide"><span class="n-secret">Token del bot</span><input name="secret" type="password" maxlength="300" autocomplete="new-password" spellcheck="false"></label>
@@ -233,7 +235,7 @@
         </form>
       </div>
       <div class="card web-only">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-wave"/></svg></span><div><h2>Leer el chat</h2><p class="muted">Las cuentas ven lo que escribe la gente antes de comentar. Se activa una sola vez en Kick.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-wave"/></svg></span><div><h2>Leer el chat</h2><p class="muted">Las cuentas ven lo que escribe la gente antes de comentar. Se activa una sola vez en Kick.</p></div></div>
         <ol class="howto">
           <li>Abre <a href="https://kick.com/settings/developer" target="_blank" rel="noopener">tu app en Kick</a> y edítala.</li>
           <li>Activa los webhooks y pega esta dirección:</li>
@@ -242,7 +244,7 @@
         <p class="small" id="chatStatus"></p>
       </div>
       <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-download"/></svg></span><div><h2>Copia de seguridad</h2><p class="muted">Cuentas, ajustes, API keys y cajones de claves en un archivo cifrado con tu contraseña.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-download"/></svg></span><div><h2>Copia de seguridad</h2><p class="muted">Cuentas, ajustes, API keys y cajones de claves en un archivo cifrado con tu contraseña.</p></div></div>
         <form id="backupForm" class="form" autocomplete="off">
           <label class="wide">Contraseña de la copia<input name="password" type="password" minlength="8" maxlength="200" required autocomplete="new-password"></label>
           <p class="wide muted small">Mínimo 8 caracteres. Si la olvidas, la copia no se puede abrir.</p>
@@ -250,7 +252,7 @@
         </form>
       </div>
       <div class="card pc-only">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-stop"/></svg></span><div><h2>Cerrar la app</h2><p class="muted">Messages AI trabaja en segundo plano, sin ventana. Cerrar esta pestaña no la detiene.</p></div></div>
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-stop"/></svg></span><div><h2>Cerrar la app</h2><p class="muted">Messages AI trabaja en segundo plano, sin ventana. Cerrar esta pestaña no la detiene.</p></div></div>
         <button class="btn" id="exitApp"><svg class="ic"><use href="#i-stop"/></svg>Cerrar Messages AI</button>
       </div>
     </section>
@@ -261,7 +263,7 @@
 
 <template id="poolRowTpl">
   <div class="pool-row">
-    <span class="tile t40"><svg><use href="#i-key"/></svg></span>
+    <span class="tile t32"><svg><use href="#i-key"/></svg></span>
     <div class="pool-info">
       <div class="who-line"><span class="pool-name"></span><span class="chip primary-chip hidden">Principal</span><span class="chip now-chip hidden">En uso</span><span class="chip state-chip"></span></div>
       <div class="pool-sub"><span class="mono pool-key"></span><span class="pool-meta muted small"></span></div>
@@ -286,10 +288,11 @@
 
 <template id="accViewTpl">
   <section class="view acc-view hidden">
-    <div class="card acc-head">
-      <span class="avatar big"></span>
+    <div class="cover">
       <div class="who">
-        <div class="who-line"><h2 class="username"></h2><span class="chip state"></span><span class="chip live hidden"></span></div>
+        <span class="avatar face"></span>
+        <h2 class="username"></h2>
+        <div class="who-line"><span class="chip state"></span><span class="chip live hidden"></span></div>
         <input class="label-input" placeholder="Etiqueta, por ejemplo: Minecraft" maxlength="60" aria-label="Etiqueta de la cuenta">
       </div>
       <div class="controls">
@@ -297,12 +300,51 @@
         <button class="btn pause"><svg class="ic"><use href="#i-pause"/></svg><span>Pausar</span></button>
         <button class="btn stop"><svg class="ic"><use href="#i-stop"/></svg>Detener</button>
       </div>
+      <span class="bell" aria-hidden="true"><svg><use href="#i-spark"/></svg></span>
+      <div class="brain">
+        <strong class="brain-name"></strong>
+        <span class="brain-model mono"></span>
+      </div>
     </div>
     <div class="banner warn loggedout hidden"><svg class="ic"><use href="#i-logout"/></svg><span>La sesión de esta cuenta está cerrada. Su configuración se conserva.</span><button class="btn small primary relogin">Volver a entrar</button></div>
     <div class="banner danger error hidden"><svg class="ic"><use href="#i-alert"/></svg><span class="error-text"></span></div>
-    <div class="grid2">
-      <div class="card">
-        <div class="sec-title"><span class="tile t40"><svg><use href="#i-sliders"/></svg></span><div><h2>Configuración</h2><p class="muted">Canal, estilo y límites de esta cuenta.</p></div></div>
+    <div class="tabs" role="tablist" aria-label="Secciones de la cuenta">
+      <button type="button" role="tab" data-tab-btn="live"><svg class="ic"><use href="#i-chat"/></svg>En vivo<span class="count hidden"></span></button>
+      <button type="button" role="tab" data-tab-btn="config"><svg class="ic"><use href="#i-sliders"/></svg>Configuración</button>
+      <button type="button" role="tab" data-tab-btn="keys"><svg class="ic"><use href="#i-key"/></svg>Claves</button>
+      <button type="button" role="tab" data-tab-btn="account"><svg class="ic"><use href="#i-user"/></svg>Cuenta</button>
+    </div>
+    <div class="live-grid" data-tab="live">
+      <div class="card talk">
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-chat"/></svg></span><div><h2>Conversación</h2><p class="muted next"></p></div><button class="btn small ghost load-hist"><svg class="ic"><use href="#i-refresh"/></svg>Actualizar</button></div>
+        <div class="pending-card hidden"><p class="muted small">Por aprobar: edita, envía o descarta. Caducan a los 3 minutos.</p><div class="pending"></div></div>
+        <div class="heard"><p class="muted small">Lo último que oyó en el directo</p><p class="transcript"></p></div>
+        <ul class="history"></ul>
+      </div>
+      <div class="col">
+        <div class="card">
+          <div class="sec-title"><span class="tile t32"><svg><use href="#i-chart"/></svg></span><div><h2>Actividad</h2><p class="muted">Ritmo y gasto de esta cuenta.</p></div></div>
+          <div class="stats"></div>
+        </div>
+        <div class="card">
+          <div class="sec-title"><span class="tile t32"><svg><use href="#i-inbox"/></svg></span><div><h2>Resumen</h2><p class="muted">Qué hizo esta cuenta y por qué no comentó.</p></div>
+            <div class="segmented sum-days"><button type="button" data-days="1">24 h</button><button type="button" data-days="7" class="on">7 días</button></div></div>
+          <div class="stats sum-stats"></div>
+          <ul class="reasons"></ul>
+        </div>
+        <div class="card">
+          <div class="sec-title"><span class="tile t32"><svg><use href="#i-heart"/></svg></span><div><h2>Apoyar al canal</h2><p class="muted pc-only">Abre el canal en un navegador propio de esta cuenta. Entra en Kick la primera vez; seguir o pagar lo confirmas tú allí.</p><p class="muted web-only">Abre el canal en este navegador, con la cuenta de Kick que tengas iniciada aquí.</p></div></div>
+          <div class="row wrap">
+            <button type="button" class="btn support" data-what="seguir el canal"><svg class="ic"><use href="#i-heart"/></svg>Seguir</button>
+            <button type="button" class="btn support" data-what="regalar la sub"><svg class="ic"><use href="#i-gift"/></svg>Regalar sub</button>
+            <button type="button" class="btn support" data-what="regalar los Kicks"><svg class="ic"><use href="#i-gift"/></svg>Regalar Kicks</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="" data-tab="config" hidden>
+<div class="card">
+        <div class="sec-title"><span class="tile t32"><svg><use href="#i-sliders"/></svg></span><div><h2>Configuración</h2><p class="muted">Canal, estilo y límites de esta cuenta.</p></div></div>
         <form class="form cfg">
           <label>Canal<input name="channel_slug" placeholder="kick.com/canal o su nombre" required></label>
           <label>Juego<input name="game" placeholder="Minecraft"></label>
@@ -329,27 +371,10 @@
           <div class="wide row"><button class="btn primary" type="submit"><svg class="ic"><use href="#i-check"/></svg>Guardar</button><span class="saved muted"></span></div>
         </form>
       </div>
-      <div class="col">
-        <div class="card">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-chart"/></svg></span><div><h2>Actividad</h2><p class="muted next"></p></div></div>
-          <div class="stats"></div>
-        </div>
-        <div class="card">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-inbox"/></svg></span><div><h2>Resumen</h2><p class="muted">Qué hizo esta cuenta y por qué no comentó.</p></div>
-            <div class="segmented sum-days"><button type="button" data-days="1">24 h</button><button type="button" data-days="7" class="on">7 días</button></div></div>
-          <div class="stats sum-stats"></div>
-          <ul class="reasons"></ul>
-        </div>
-        <div class="card">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-heart"/></svg></span><div><h2>Apoyar al canal</h2><p class="muted pc-only">Abre el canal en un navegador propio de esta cuenta. Entra en Kick la primera vez; seguir o pagar lo confirmas tú allí.</p><p class="muted web-only">Abre el canal en este navegador, con la cuenta de Kick que tengas iniciada aquí.</p></div></div>
-          <div class="row wrap">
-            <button type="button" class="btn support" data-what="seguir el canal"><svg class="ic"><use href="#i-heart"/></svg>Seguir</button>
-            <button type="button" class="btn support" data-what="regalar la sub"><svg class="ic"><use href="#i-gift"/></svg>Regalar sub</button>
-            <button type="button" class="btn support" data-what="regalar los Kicks"><svg class="ic"><use href="#i-gift"/></svg>Regalar Kicks</button>
-          </div>
-        </div>
-        <div class="card vault">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-key"/></svg></span><div><h2>Cajón de claves</h2><p class="muted"><span class="pc-only">Correos y contraseñas de esta cuenta. Se guardan cifrados solo en este PC.</span><span class="web-only">Correos y contraseñas de esta cuenta. Se guardan cifrados en tu web y solo los ves tú.</span></p></div><button type="button" class="btn small vault-add"><svg class="ic"><use href="#i-plus"/></svg>Añadir</button></div>
+    </div>
+    <div class="" data-tab="keys" hidden>
+<div class="card vault">
+          <div class="sec-title"><span class="tile t32"><svg><use href="#i-key"/></svg></span><div><h2>Cajón de claves</h2><p class="muted"><span class="pc-only">Correos y contraseñas de esta cuenta. Se guardan cifrados solo en este PC.</span><span class="web-only">Correos y contraseñas de esta cuenta. Se guardan cifrados en tu web y solo los ves tú.</span></p></div><button type="button" class="btn small vault-add"><svg class="ic"><use href="#i-plus"/></svg>Añadir</button></div>
           <form class="form vault-form hidden" autocomplete="off">
             <label>Nombre<input name="title" maxlength="60" placeholder="Kick, correo, Discord..." autocomplete="off"></label>
             <label>Correo o usuario<input name="user" maxlength="200" autocomplete="off" spellcheck="false"></label>
@@ -359,31 +384,21 @@
           </form>
           <div class="vault-list"></div>
         </div>
-        <div class="card pending-card hidden">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-inbox"/></svg></span><div><h2>Por aprobar</h2><p class="muted">Edita, envía o descarta. Caducan a los 3 minutos.</p></div></div>
-          <div class="pending"></div>
-        </div>
-        <div class="card">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-wave"/></svg></span><div><h2>Última transcripción</h2></div></div>
-          <p class="transcript muted"></p>
-        </div>
-        <div class="card">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-clock"/></svg></span><div><h2>Historial</h2><p class="muted">Lo enviado y, si no se comentó, el motivo.</p></div><button class="btn small ghost load-hist"><svg class="ic"><use href="#i-refresh"/></svg>Actualizar</button></div>
-          <ul class="history"></ul>
-        </div>
-        <div class="card">
-          <div class="sec-title"><span class="tile t40"><svg><use href="#i-user"/></svg></span><div><h2>Cuenta</h2><p class="muted">Una sola app de Kick sirve para todas tus cuentas.</p></div></div>
+    </div>
+    <div class="" data-tab="account" hidden>
+<div class="card">
+          <div class="sec-title"><span class="tile t32"><svg><use href="#i-user"/></svg></span><div><h2>Cuenta</h2><p class="muted">Una sola app de Kick sirve para todas tus cuentas.</p></div></div>
           <div class="row wrap">
             <button class="btn relogin"><svg class="ic"><use href="#i-login"/></svg>Volver a entrar</button>
             <button class="btn logout"><svg class="ic"><use href="#i-logout"/></svg>Cerrar sesión</button>
             <button class="btn ghost danger-text remove"><svg class="ic"><use href="#i-trash"/></svg>Eliminar cuenta</button>
           </div>
         </div>
-      </div>
     </div>
   </section>
 </template>
 
+<script src="/static/fondo.js?v=__V__"></script>
 <script src="/static/app.js?v=__V__"></script>
 </body>
 </html>

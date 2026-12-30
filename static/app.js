@@ -161,6 +161,13 @@ function makeAccount(a) {
     if (!confirm(`¿Eliminar la cuenta ${a.account.username} de Messages AI? Se revoca su acceso y se borran su configuración y su cajón de claves.`)) return;
     try { await api("DELETE", `/api/accounts/${id}`); toast("Cuenta eliminada.", "ok"); show("welcome"); refresh(); } catch (e) { fail(e); }
   };
+  // Pestañas de la cuenta; sin canal puesto, lo primero es configurarla
+  const tab = (name) => {
+    for (const b of $$("[data-tab-btn]", v)) b.setAttribute("aria-selected", b.dataset.tabBtn === name);
+    for (const p of $$("[data-tab]", v)) p.hidden = p.dataset.tab !== name;
+  };
+  for (const b of $$("[data-tab-btn]", v)) b.onclick = () => tab(b.dataset.tabBtn);
+  tab(a.config.channel_slug ? "live" : "config");
   $(".label-input", v).onchange = (ev) =>
     api("PUT", `/api/accounts/${id}/label`, { label: ev.target.value }).then(refresh).catch(fail);
   const cfgForm = $("form.cfg", v);
@@ -326,6 +333,9 @@ function renderAccount(a, rec, data) {
   if (rec.cfgKey !== cfgKey && !rec.dirty) { fillForm($("form.cfg", v), a.config); rec.cfgKey = cfgKey; }
   for (const av of [$(".avatar", v), $(".avatar", nav)]) av.textContent = initial(acc.username);
   $(".username", v).textContent = acc.username;
+  const ready = data.setup.ai_ready;  // la otra estrella: la IA que contesta
+  $(".brain-name", v).textContent = ready ? data.provider : "IA sin configurar";
+  $(".brain-model", v).textContent = ready ? data.model : "";
   $(".acc-name", nav).textContent = acc.username;
   const st = !a.logged_in ? "loggedout" : a.state;
   $(".acc-sub", nav).textContent = !a.logged_in ? "Sesión cerrada" : (acc.label || STATE_TXT[a.state] || a.state);
@@ -357,6 +367,7 @@ function renderAccount(a, rec, data) {
   rec.logId = a.log_id;
   $(".transcript", v).textContent = a.last_transcript || "Todavía nada.";
   $(".pending-card", v).classList.toggle("hidden", !a.pending.length);
+  const count = $(".tabs .count", v); count.textContent = a.pending.length || ""; count.classList.toggle("hidden", !a.pending.length);
   const pendKey = a.pending.map(p => p.id).join(",");
   if (rec.pendKey !== pendKey) { renderPending(a, v); rec.pendKey = pendKey; }
 }
@@ -863,6 +874,7 @@ function render(data) {
   if (view === "ai" && setupInfo) loadPool();
   $("#aiChip").className = "chip mono" + (st.ai_ready ? "" : " warn");
   $("#spend").textContent = `Hoy $${data.cost_today_total.toFixed(3)} / $${data.global_daily_budget_usd}`;
+  document.documentElement.dataset.activa = data.accounts.some(a => a.running && a.state !== "paused") ? "1" : "0";  // mueve el fondo
   $("#panicBanner").classList.toggle("hidden", !data.panic);
   $("#verChip").textContent = "v" + data.version;
   renderSync(data.google);
