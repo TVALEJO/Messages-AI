@@ -73,6 +73,10 @@ class ApproveLinkBody(BaseModel):
     name: str = Field(default="PC", max_length=60)
 
 
+class AccessBody(BaseModel):
+    on: bool
+
+
 class SyncBody(BaseModel):
     base: str
     snapshot: dict
@@ -276,7 +280,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Cache-Control"] = "no-cache"  # revalida siempre: nada de JS viejo tras actualizar
         return response
 
-    # --- Protección de la versión web: solo el dueño (cookie) o un PC vinculado (permiso, solo /api/sync) ---
+    # --- Protección de la versión web: solo quien tiene permiso (cookie) o un PC vinculado (permiso, solo /api/sync) ---
     https = s.public_url.startswith("https://")
     web_host = urlsplit(s.public_url).netloc if web else ""
     session_cookie, login_cookie = (("__Host-mai", "__Host-mai-login") if https else ("mai", "mai-login"))
@@ -555,14 +559,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.error("Fallo en el login: %s", exc)
             return HTMLResponse(_page("Error en el login", str(exc)), 502)
         if item.meta.get("kind") == "owner":  # solo identifica: este permiso no se guarda
-            if not web.is_owner(uid, name):
+            if not web.can_enter(uid, name):
                 log.warning("Entrada rechazada en la web: %s (%s)", name, uid)
-                return HTMLResponse(web_page("Esta web es privada", f"La cuenta «{name}» no puede entrar."), 403)
+                return HTMLResponse(web_page(
+                    f"«{name}» necesita permiso",
+                    f"Entra con la cuenta «{web.owner}» y activa «{name}» en Ajustes, en «Quién puede entrar». "
+                    "Después vuelve aquí y pulsa el botón.",
+                    "<a class='b kick' href='/entrar/kick'>Volver a intentarlo</a>"), 403)
             query = request.cookies.get(login_cookie + "-next", "")
             resp = RedirectResponse("/vincular?" + query if query else "/", 303)
             resp.delete_cookie(login_cookie + "-next", path="/", secure=https, httponly=True, samesite="lax")
-            log.info("El dueño ha entrado en la web")
-            return set_cookie(resp, session_cookie, web.new_session(), 30 * 86400)
+            log.info("Entrada en la web: %s", name)
+            return set_cookie(resp, session_cookie, web.new_session(uid), 30 * 86400)
         if invite and not web.use_invite(invite):
             return HTMLResponse(web_page("Enlace caducado", "Pide uno nuevo a quien te lo envió."), 400)
         ctx().db.upsert_account(uid, name, state["cipher"].encrypt_json(tok))
@@ -575,12 +583,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return HTMLResponse(_page(f"Cuenta '{name}' conectada", "Ya puedes cerrar esta pestaña.", ok=True))
 
     # ---------------- Versión web: entrar, vincular PCs y enlaces para conectar cuentas ----------------
+    def visitor(request: Request) -> int | None:
+        return web.session_uid(request.cookies.get(session_cookie))
+
+    def access_public() -> list[dict]:
+        """Para el dueño: sus cuentas conectadas, las que ya entran y las que lo han intentado."""
+        guests = {int(k): n for k, n in web.d["guests"].items()}
+        names = web.asked | guests | {a.kick_user_id: a.username for a in ctx().db.list_accounts()}
+        names.pop(web.d.get("owner_id"), None)
+        return [{"id": u, "name": n, "on": u in guests, "asked": u in web.asked} for u, n in names.items()]
+
     if web:
         @app.get("/entrar")
         async def enter(request: Request):
             if web.session_ok(request.cookies.get(session_cookie)):
                 return RedirectResponse("/", 303)
-            return HTMLResponse(web_page("Messages AI", "Web privada. Entra con la cuenta de Kick de su dueño.",
+            return HTMLResponse(web_page("Messages AI", "Entra con tu cuenta de Kick.",
                                          "<a class='b kick' href='/entrar/kick'>Entrar con Kick</a>"))
 
         @app.get("/entrar/kick")
@@ -601,7 +619,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         @app.post("/api/web/logout")
         async def web_logout(request: Request, everywhere: bool = False):
-            web.end_all() if everywhere else web.end_session(request.cookies.get(session_cookie))
+            web.end_all(visitor(request)) if everywhere else web.end_session(request.cookies.get(session_cookie))
+            return {"ok": True}
+
+        @app.put("/api/web/access/{uid}")
+        async def web_access(uid: int, body: AccessBody, request: Request):
+            """Quién más puede entrar. Solo lo cambia el dueño, y solo con cuentas que Kick ya identificó."""
+            if visitor(request) != 0:
+                raise HTTPException(403, f"Solo «{web.owner}» puede cambiar quién entra")
+            if not body.on:
+                web.deny(uid)
+                return {"ok": True}
+            known = web.asked | {a.kick_user_id: a.username for a in ctx().db.list_accounts()}
+            if uid not in known:
+                raise HTTPException(404, "Esa cuenta tiene que intentar entrar primero")
+            web.allow(uid, known[uid])
             return {"ok": True}
 
         @app.post("/api/accounts/invite")
@@ -631,8 +663,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return HTMLResponse(link_page(port, challenge, state, name[:40]))
 
         @app.post("/api/link/approve")
-        async def approve_link(body: ApproveLinkBody):
-            return {"code": web.new_code(body.challenge, body.name)}
+        async def approve_link(body: ApproveLinkBody, request: Request):
+            return {"code": web.new_code(body.challenge, body.name, visitor(request) or 0)}
 
         @app.delete("/api/web/devices/{dev_id}")
         async def drop_device(dev_id: str):
@@ -844,7 +876,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ---------------- API ----------------
     @app.get("/api/status")
-    async def status():
+    async def status(request: Request):
         snap = mgr().snapshot()
         snap["version"] = __version__
         snap["update"] = state["updater"].public() if s.update_check else None
@@ -854,6 +886,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         snap["web_update"] = web_update_public() if web else None
         snap["google"] = state["gsync"].public()
         snap["web"] = web.public(s.public_url) if web else state["wsync"].public()
+        if web:
+            snap["web"]["access"] = access_public() if visitor(request) == 0 else None
         p = ctx().provider
         snap["pool"] = {"size": p.size if isinstance(p, ai_pool.PooledProvider) else (1 if p else 0),
                         "auto": p.auto if isinstance(p, ai_pool.PooledProvider) else False}

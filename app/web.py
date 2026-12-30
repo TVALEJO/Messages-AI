@@ -1,7 +1,7 @@
 """Modo web: la misma app en un servidor, accesible desde el móvil (PUBLIC_URL en el entorno).
 
-- Solo entra la cuenta de Kick dueña (WEB_OWNER). La primera vez se fija su user_id, para que
-  nadie pueda entrar si algún día ese nombre de usuario pasa a otra persona.
+- Entran la cuenta de Kick dueña (WEB_OWNER) y las que ella permita, siempre por su user_id: así
+  nadie puede entrar si algún día ese nombre de usuario pasa a otra persona.
 - La app del PC se vincula como en OAuth con PKCE: el dueño lo autoriza desde la web y el código
   solo se entrega en el localhost de su propio PC. El permiso de ese PC solo vale para /api/sync.
 - En disco se guardan huellas (SHA-256) de las sesiones y permisos, nunca su valor.
@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 SESSION_DAYS = 30
 CODE_TTL = 300
 INVITE_TTL = 30 * 60
+ASKED_MAX = 5
 DEVICE_ALIVE = 90  # segundos sin noticias del PC para darlo por apagado
 
 
@@ -53,11 +54,12 @@ class WebState:
         except (OSError, ValueError):
             self.d = {}
         if self.d.get("owner") != self.owner:  # dueño nuevo: fuera las sesiones y permisos anteriores
-            self.d = {**self.d, "owner": self.owner, "owner_id": None, "sessions": {}, "devices": {}}
-        for k, v in (("sessions", {}), ("devices", {}), ("place", "web"), ("running", []), ("synced", False)):
+            self.d = {**self.d, "owner": self.owner, "owner_id": None, "sessions": {}, "devices": {}, "guests": {}, "who": {}}
+        for k, v in (("sessions", {}), ("guests", {}), ("who", {}), ("devices", {}), ("place", "web"), ("running", []), ("synced", False)):
             self.d.setdefault(k, v)
         self.taking = False               # la web ha pedido comentar y espera a que el PC pare
-        self._codes: dict[str, tuple[str, str, float]] = {}   # código -> (challenge, nombre, caduca)
+        self._codes: dict[str, tuple[str, str, float, int]] = {}   # código -> (challenge, nombre, caduca, quién)
+        self.asked: dict[int, str] = {}   # últimas cuentas que intentaron entrar sin permiso
         self._invites: dict[str, float] = {}
 
     def save(self) -> None:
@@ -77,30 +79,66 @@ class WebState:
         self.save()
         return True
 
-    def new_session(self) -> str:
+    def can_enter(self, uid: int, name: str) -> bool:
+        if self.is_owner(uid, name) or str(uid) in self.d["guests"]:
+            return True
+        self.asked.pop(uid, None)
+        self.asked[uid] = name[:40]
+        while len(self.asked) > ASKED_MAX:
+            self.asked.pop(next(iter(self.asked)))
+        return False
+
+    def allow(self, uid: int, name: str) -> None:
+        self.asked.pop(uid, None)
+        if uid != self.d.get("owner_id"):
+            self.d["guests"][str(uid)] = name
+            self.save()
+
+    def deny(self, uid: int) -> None:
+        """Quita el permiso y, al momento, sus sesiones abiertas y los PC que vinculó."""
+        self.d["guests"].pop(str(uid), None)
+        self._codes = {k: v for k, v in self._codes.items() if v[3] != uid}
+        self.d["devices"] = {k: v for k, v in self.d["devices"].items() if v.get("by", 0) != uid}
+        self.end_all(uid)
+
+    def new_session(self, uid: int = 0) -> str:
+        """`uid` es 0 para el dueño (también en las sesiones guardadas antes de que hubiera permisos)."""
         tok, now = secrets.token_urlsafe(32), time.time()
         self.d["sessions"] = {k: t for k, t in self.d["sessions"].items() if t > now}
         self.d["sessions"][h(tok)] = now + SESSION_DAYS * 86400
+        if uid and uid != self.d.get("owner_id"):
+            self.d["who"][h(tok)] = uid
+        self.d["who"] = {k: u for k, u in self.d["who"].items() if k in self.d["sessions"]}
         self.save()
         return tok
 
+    def session_uid(self, tok: str | None) -> int | None:
+        """Quién hay detrás de la cookie: 0 el dueño, su user_id si es otra cuenta, None si no vale."""
+        if not tok or self.d["sessions"].get(h(tok), 0) <= time.time():
+            return None
+        uid = self.d["who"].get(h(tok), 0)
+        return uid if not uid or str(uid) in self.d["guests"] else None
+
     def session_ok(self, tok: str | None) -> bool:
-        return bool(tok) and self.d["sessions"].get(h(tok), 0) > time.time()
+        return self.session_uid(tok) is not None
 
     def end_session(self, tok: str | None) -> None:
         if tok and self.d["sessions"].pop(h(tok), None):
             self.save()
 
-    def end_all(self) -> None:
-        self.d["sessions"] = {}
+    def end_all(self, uid: int = 0) -> None:
+        """El dueño cierra todas las sesiones; otra cuenta, solo las suyas."""
+        who = self.d["who"]
+        self.d["sessions"] = {k: t for k, t in self.d["sessions"].items() if uid and who.get(k) != uid}
+        self.d["who"] = {k: u for k, u in who.items() if k in self.d["sessions"]}
         self.save()
 
     # ---------------- PCs vinculados ----------------
-    def new_code(self, challenge: str, name: str) -> str:
+    def new_code(self, challenge: str, name: str, uid: int = 0) -> str:
         now = time.time()
         self._codes = {k: v for k, v in self._codes.items() if v[2] > now}
         code = secrets.token_urlsafe(32)
-        self._codes[h(code)] = (challenge, name[:40] or "PC", now + CODE_TTL)
+        self._codes[h(code)] = (challenge, name[:40] or "PC", now + CODE_TTL, uid)
         return code
 
     def redeem(self, code: str, verifier: str) -> str | None:
@@ -110,7 +148,7 @@ class WebState:
             return None
         tok = secrets.token_urlsafe(32)
         self.d["devices"][h(tok)] = {"id": secrets.token_hex(4), "name": item[1], "created": time.time(),
-                                     "seen": time.time()}
+                                     "seen": time.time(), "by": item[3]}
         self.save()
         return tok
 

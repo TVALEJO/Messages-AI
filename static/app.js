@@ -628,6 +628,33 @@ function webServer(w, box) {
   box.append(list, out);
 }
 
+// Otras cuentas de Kick que pueden entrar en la web (solo lo ve el dueño)
+function renderAccess(list) {
+  $("#accessCard").classList.toggle("hidden", !list);
+  const box = $("#accessList"), key = JSON.stringify(list || []);
+  if (!list || box.dataset.key === key) return;
+  box.dataset.key = key; box.replaceChildren();
+  for (const p of list) {
+    const line = el("label", "access-row"), text = el("span"), sw = el("span", "switch"), input = el("input");
+    text.append(el("b", "", p.name), el("small", "", p.on ? "Puede entrar" : p.asked ? "Ha intentado entrar" : "Sin acceso"));
+    input.type = "checkbox"; input.checked = p.on; sw.append(input, el("span", "track")); line.append(text, sw);
+    input.onchange = async () => {
+      const on = input.checked;
+      const sure = confirm(on
+        ? `¿Dejar entrar a «${p.name}»? Quien use esa cuenta podrá ver y cambiar todas tus cuentas, API keys y claves guardadas. Actívala solo si es tuya o confías del todo en esa persona.`
+        : `¿Quitar el acceso a «${p.name}»? Se cierra su sesión al momento y se desvinculan los PC que haya vinculado.`);
+      if (!sure) { input.checked = !on; return; }
+      try {
+        await api("PUT", `/api/web/access/${p.id}`, { on });
+        toast(on ? `«${p.name}» ya puede entrar.` : `«${p.name}» ya no puede entrar.`, "ok");
+      } catch (e) { input.checked = !on; fail(e); }
+      refresh();
+    };
+    box.append(line);
+  }
+  if (!list.length) box.append(el("p", "muted small", "Intenta entrar con la otra cuenta y aparecerá aquí para que la actives."));
+}
+
 $("#inviteBtn").onclick = async () => {
   try {
     const r = await api("POST", "/api/accounts/invite");
@@ -879,6 +906,7 @@ function render(data) {
   $("#verChip").textContent = "v" + data.version;
   renderSync(data.google);
   renderWeb(data.web);
+  if (isWeb()) renderAccess(data.web.access);
   renderUpdates(data.update);
   if (isWeb()) renderWebUpdate(data.web_update);
   renderExtras(data);
